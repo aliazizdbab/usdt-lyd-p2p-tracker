@@ -240,4 +240,18 @@ void main() {
       expect(res.breakEvenRateB, closeTo(11.30625, 0.0001));
     });
   });
+
+  group('AppSettings pinnedCompareKeys', () {
+    test('defaults and round-trips through backup JSON', () {
+      const s = AppSettings();
+      expect(
+        s.pinnedCompareKeys,
+        containsAll(['p2p_buy', 'p2p_sell', 'usd_cash', 'usd_check', 'cbl_sell']),
+      );
+      final custom = s.copyWith(pinnedCompareKeys: ['p2p_buy', 'p2p_sell']);
+      final json = custom.toBackupJson();
+      final restored = const AppSettings().mergeFromBackupJson(json);
+      expect(restored.pinnedCompareKeys, ['p2p_buy', 'p2p_sell']);
+    });
+  });
 }

@@ -21,9 +21,17 @@ class AppSettings {
     this.quietEndHour = 7,
     this.fastMonitorEnabled = false,
     this.keepScreenOn = false,
+    this.pinnedCompareKeys = defaultPinnedCompareKeys,
   });
 
   static const String defaultGithubRepo = 'aliazizdbab/usdt-lyd-p2p-tracker';
+  static const List<String> defaultPinnedCompareKeys = [
+    'p2p_buy',
+    'p2p_sell',
+    'usd_cash',
+    'usd_check',
+    'cbl_sell',
+  ];
   static const List<int> availableIntervals = [1, 2, 5, 10, 15, 30, 60];
   static const List<int> availableRefreshSeconds = [
     5,
@@ -49,6 +57,7 @@ class AppSettings {
   final int quietEndHour;
   final bool fastMonitorEnabled;
   final bool keepScreenOn;
+  final List<String> pinnedCompareKeys;
 
   bool get isArabic => languageCode == 'ar';
 
@@ -66,6 +75,7 @@ class AppSettings {
     int? quietEndHour,
     bool? fastMonitorEnabled,
     bool? keepScreenOn,
+    List<String>? pinnedCompareKeys,
   }) =>
       AppSettings(
         intervalMinutes: intervalMinutes ?? this.intervalMinutes,
@@ -81,6 +91,7 @@ class AppSettings {
         quietEndHour: quietEndHour ?? this.quietEndHour,
         fastMonitorEnabled: fastMonitorEnabled ?? this.fastMonitorEnabled,
         keepScreenOn: keepScreenOn ?? this.keepScreenOn,
+        pinnedCompareKeys: pinnedCompareKeys ?? this.pinnedCompareKeys,
       );
 
   Map<String, dynamic> toBackupJson() => {
@@ -96,6 +107,7 @@ class AppSettings {
         'quiet_start_hour': quietStartHour,
         'quiet_end_hour': quietEndHour,
         'keep_screen_on': keepScreenOn,
+        'pinned_compare_keys': pinnedCompareKeys,
       };
 
   AppSettings mergeFromBackupJson(Map<String, dynamic> json) {
@@ -116,6 +128,11 @@ class AppSettings {
       quietStartHour: (json['quiet_start_hour'] as num?)?.toInt(),
       quietEndHour: (json['quiet_end_hour'] as num?)?.toInt(),
       keepScreenOn: json['keep_screen_on'] as bool?,
+      pinnedCompareKeys: (json['pinned_compare_keys'] is List)
+          ? (json['pinned_compare_keys'] as List)
+              .map((e) => '$e')
+              .toList()
+          : null,
     );
   }
 
@@ -132,6 +149,7 @@ class AppSettings {
   static const _kQuietEnd = 'quiet_end_hour';
   static const _kFastMonitor = 'fast_monitor_enabled';
   static const _kKeepScreenOn = 'keep_screen_on';
+  static const _kPinnedCompareKeys = 'pinned_compare_keys';
 
   static Future<AppSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -153,6 +171,8 @@ class AppSettings {
       quietEndHour: prefs.getInt(_kQuietEnd) ?? 7,
       fastMonitorEnabled: prefs.getBool(_kFastMonitor) ?? false,
       keepScreenOn: prefs.getBool(_kKeepScreenOn) ?? false,
+      pinnedCompareKeys:
+          prefs.getStringList(_kPinnedCompareKeys) ?? defaultPinnedCompareKeys,
     );
   }
 
@@ -174,5 +194,6 @@ class AppSettings {
     await prefs.setInt(_kQuietEnd, quietEndHour);
     await prefs.setBool(_kFastMonitor, fastMonitorEnabled);
     await prefs.setBool(_kKeepScreenOn, keepScreenOn);
+    await prefs.setStringList(_kPinnedCompareKeys, pinnedCompareKeys);
   }
 }

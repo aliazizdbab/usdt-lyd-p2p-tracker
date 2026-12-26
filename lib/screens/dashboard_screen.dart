@@ -19,6 +19,7 @@ import '../services/lydollar_service.dart';
 import '../services/market_data_service.dart';
 import '../services/update_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/custom_compare_card.dart';
 import '../widgets/history_table.dart';
 import '../widgets/price_chart_card.dart';
 import '../widgets/settings_sheet.dart';
@@ -596,7 +597,10 @@ class _DashboardScreenState extends State<DashboardScreen>
     final marketBody = RefreshIndicator(
       color: AppColors.binanceGold,
       backgroundColor: AppColors.surfaceElevated,
-      onRefresh: () => _syncAll(includeCloudHistory: true),
+      onRefresh: () => Future.wait([
+        _syncAll(includeCloudHistory: true),
+        _syncLydollarQuick(),
+      ]),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
         children: [
@@ -655,6 +659,18 @@ class _DashboardScreenState extends State<DashboardScreen>
             intervalMinutes: _settings.intervalMinutes,
             secondsUntilNextSync: _secondsRemaining,
             onRefresh: () => _syncAll(includeCloudHistory: true),
+          ),
+          const SizedBox(height: 12),
+          CustomCompareCard(
+            strings: s,
+            latestP2p: _latest,
+            libyaSummaries: _lydollarSummaries,
+            pinnedKeys: _settings.pinnedCompareKeys,
+            onKeysChanged: (nextKeys) {
+              unawaited(
+                _applySettings(_settings.copyWith(pinnedCompareKeys: nextKeys)),
+              );
+            },
           ),
           const SizedBox(height: 16),
           _ChartModeSwitcher(

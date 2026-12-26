@@ -484,4 +484,17 @@ class AppStrings {
   String get keepScreenOnSubtitle => isArabic
       ? 'منع إطفاء الشاشة أثناء متابعة الأسعار الحية'
       : 'Prevent screen sleep while watching live prices';
+  String get customCompareTitle =>
+      isArabic ? 'بطاقة المقارنة السريعة' : 'Quick Compare Card';
+  String get customizeBtn => isArabic ? 'تخصيص' : 'Customize';
+  String get customizeSheetTitle =>
+      isArabic ? 'تخصيص أسعار المقارنة' : 'Customize Compared Prices';
+  String get customizeSheetHint => isArabic
+      ? 'اختر أو أزل أي سعر من P2P أو السوق الليبي'
+      : 'Add or remove any P2P or Libya market rate';
+  String get p2pOnlyResetBtn => isArabic ? 'P2P فقط' : 'P2P Only';
+  String get resetDefaultBtn => isArabic ? 'افتراضي' : 'Default';
+  String get emptyCompareHint => isArabic
+      ? 'اضغط تخصيص لإضافة أسعار للمقارنة'
+      : 'Tap Customize to add prices to compare';
 }
