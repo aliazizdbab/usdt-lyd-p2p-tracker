@@ -2,7 +2,7 @@ name: Collect @lydollar Libya Prices & News
 
 on:
   schedule:
-    - cron: '0 * * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -39,7 +39,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Scrape @lydollar rates & economic news
-        run: python3 scripts/collect_lydollar.py --out /tmp/history-branch/lydollar.json --pages 5
+        run: python3 scripts/collect_lydollar.py --out /tmp/history-branch/lydollar.json --pages 1
 
       - name: Push updated lydollar.json
         run: |

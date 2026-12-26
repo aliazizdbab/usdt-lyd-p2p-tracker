@@ -102,6 +102,21 @@ class LydollarService {
     );
   }
 
+  /// Fast single-page sync fetching only the latest 20 posts from @lydollar.
+  /// Used for near-real-time 30s foreground polling, tab switches, and background ticks.
+  Future<LydollarSyncSummary> syncLatestPageOnly() async {
+    final parsed = await _scrapePages(pages: 1);
+    final db = DatabaseService.instance;
+    await db.upsertLydollarRates(parsed.rates);
+    await db.upsertLydollarNews(parsed.news);
+
+    return LydollarSyncSummary(
+      ratesSaved: parsed.rates.length,
+      newsSaved: parsed.news.length,
+      oldestMsgId: parsed.oldestMsgId,
+    );
+  }
+
   /// Paginates backwards from [beforeMsgId] to load older history into SQLite.
   Future<LydollarSyncSummary> loadOlderHistory({
     required int beforeMsgId,

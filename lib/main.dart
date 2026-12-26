@@ -10,6 +10,7 @@ import 'services/background_service.dart';
 import 'services/binance_p2p_service.dart';
 import 'services/database_service.dart';
 import 'services/live_monitor_bridge.dart';
+import 'services/lydollar_service.dart';
 import 'services/notification_service.dart';
 import 'theme/app_theme.dart';
 
@@ -23,8 +24,14 @@ Future<void> liveMonitorMain() async {
 
   Future<void> runTick() async {
     final p2p = BinanceP2PService();
+    final lydollar = LydollarService();
     try {
       final settings = await AppSettings.load();
+      try {
+        await lydollar.syncLatestPageOnly();
+      } catch (e) {
+        debugPrint('LiveMonitor @lydollar warning: $e');
+      }
       final snap = await p2p.fetchSnapshot(
         filterOutliers: settings.filterOutliers,
         maxRetries: 2,
@@ -46,6 +53,7 @@ Future<void> liveMonitorMain() async {
       debugPrint('LiveMonitor tick error: $e');
     } finally {
       p2p.dispose();
+      lydollar.dispose();
     }
   }
 

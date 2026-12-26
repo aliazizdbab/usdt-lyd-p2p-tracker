@@ -9,6 +9,7 @@ import 'alert_engine.dart';
 import 'binance_p2p_service.dart';
 import 'cloud_history_service.dart';
 import 'database_service.dart';
+import 'lydollar_service.dart';
 import 'notification_service.dart';
 import 'wallet_calculator.dart';
 
@@ -78,7 +79,13 @@ void callbackDispatcher() {
 
       final p2pService = BinanceP2PService();
       final cloudService = CloudHistoryService();
+      final lydollarService = LydollarService();
       try {
+        try {
+          await lydollarService.syncLatestPageOnly();
+        } catch (e) {
+          debugPrint('Background @lydollar sync warning: $e');
+        }
         try {
           final cloudSnapshots = await cloudService.fetchCloudHistory(
             githubRepo: settings.githubRepo,
@@ -99,6 +106,7 @@ void callbackDispatcher() {
       } finally {
         p2pService.dispose();
         cloudService.dispose();
+        lydollarService.dispose();
       }
       return true;
     } catch (e) {

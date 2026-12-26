@@ -58,6 +58,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   Timer? _countdownTimer;
   Timer? _retryTimer;
   Timer? _driveBackupDebounce;
+  Timer? _lydollarTimer;
 
   int _selectedTab = 0;
   late int _secondsRemaining;
@@ -123,6 +124,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
 
     _startCountdownTicker();
+    _startLydollarTimer();
 
     // Immediately sync BOTH 24/7 cloud history, live Binance P2P, and @lydollar.
     unawaited(_syncAll(includeCloudHistory: true));
@@ -137,15 +139,18 @@ class _DashboardScreenState extends State<DashboardScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _startCountdownTicker();
+      _startLydollarTimer();
       _syncIfStale();
     } else if (state == AppLifecycleState.paused) {
       _countdownTimer?.cancel();
+      _lydollarTimer?.cancel();
       _retryTimer?.cancel();
     }
   }
 
   Future<void> _syncIfStale() async {
     await _reloadFromDb();
+    unawaited(_syncLydollarQuick());
     final latest = _latest;
     final age = latest == null
         ? const Duration(days: 1)
@@ -155,10 +160,32 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
   }
 
+  void _startLydollarTimer() {
+    _lydollarTimer?.cancel();
+    _lydollarTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) {
+        unawaited(_syncLydollarQuick());
+      }
+    });
+  }
+
+  Future<void> _syncLydollarQuick() async {
+    if (_syncingLydollar) return;
+    if (mounted) setState(() => _syncingLydollar = true);
+    try {
+      await _lydollarService.syncLatestPageOnly();
+      await _reloadFromDb();
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _syncingLydollar = false);
+    }
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _countdownTimer?.cancel();
+    _lydollarTimer?.cancel();
     _retryTimer?.cancel();
     _driveBackupDebounce?.cancel();
     _p2pService.dispose();
@@ -914,7 +941,12 @@ class _DashboardScreenState extends State<DashboardScreen>
             ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedTab,
-        onDestinationSelected: (idx) => setState(() => _selectedTab = idx),
+        onDestinationSelected: (idx) {
+          setState(() => _selectedTab = idx);
+          if (idx == 1 || idx == 2) {
+            unawaited(_syncLydollarQuick());
+          }
+        },
         backgroundColor: AppColors.surface,
         indicatorColor: AppColors.binanceGoldSoft,
         surfaceTintColor: Colors.transparent,
