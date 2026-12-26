@@ -23,6 +23,7 @@ import '../widgets/summary_cards.dart';
 import '../widgets/tradingview_chart_card.dart';
 import 'alerts_screen.dart';
 import 'backup_reports_screen.dart';
+import 'planner_screen.dart';
 import 'tradingview_fullscreen_screen.dart';
 import 'wallet_screen.dart';
 
@@ -777,6 +778,15 @@ class _DashboardScreenState extends State<DashboardScreen>
                     _scheduleAutoDriveBackup();
                   },
                 ),
+                PlannerScreen(
+                  strings: s,
+                  transactions: _transactions,
+                  latestSnapshot: _latest,
+                  onAlertsOrPlansChanged: () async {
+                    await _reloadFromDb();
+                    _scheduleAutoDriveBackup();
+                  },
+                ),
                 BackupReportsScreen(
                   strings: s,
                   settings: _settings,
@@ -827,12 +837,20 @@ class _DashboardScreenState extends State<DashboardScreen>
             label: s.tabWallet,
           ),
           NavigationDestination(
+            icon: const Icon(Icons.calculate_outlined),
+            selectedIcon: const Icon(
+              Icons.calculate_rounded,
+              color: AppColors.binanceGold,
+            ),
+            label: s.tabPlanner,
+          ),
+          NavigationDestination(
             icon: const Icon(Icons.cloud_sync_outlined),
             selectedIcon: const Icon(
               Icons.cloud_sync_rounded,
               color: AppColors.binanceGold,
             ),
-            label: s.tabReports,
+            label: s.tabReportsShort,
           ),
         ],
       ),

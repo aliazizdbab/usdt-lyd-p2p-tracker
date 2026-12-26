@@ -449,4 +449,229 @@ class PdfReportService {
       filename: 'Binance_P2P_Libya_Report.pdf',
     );
   }
+
+  static Future<Uint8List> buildPlanPdf({
+    required bool isArabic,
+    required PlanPdfData data,
+  }) async {
+    final regularData = await rootBundle.load('assets/fonts/Cairo-Regular.ttf');
+    final boldData = await rootBundle.load('assets/fonts/Cairo-Bold.ttf');
+    final fontRegular = pw.Font.ttf(regularData);
+    final fontBold = pw.Font.ttf(boldData);
+
+    pw.MemoryImage? logoImg;
+    try {
+      final logoBytes = await rootBundle.load('assets/icon/app_icon.png');
+      logoImg = pw.MemoryImage(logoBytes.buffer.asUint8List());
+    } catch (_) {}
+
+    final doc = pw.Document();
+    final dir = isArabic ? pw.TextDirection.rtl : pw.TextDirection.ltr;
+    final generatedAt = PriceSnapshot.formatLibyaTime(DateTime.now().toUtc());
+
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        textDirection: dir,
+        margin: const pw.EdgeInsets.all(24),
+        theme: pw.ThemeData.withFont(base: fontRegular, bold: fontBold),
+        footer: (context) => pw.Container(
+          padding: const pw.EdgeInsets.only(top: 8),
+          decoration: const pw.BoxDecoration(
+            border: pw.Border(top: pw.BorderSide(color: _border, width: 0.7)),
+          ),
+          child: pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text(
+                isArabic
+                    ? 'خطة حسابية استرشادية وليست نصيحة مالية • P2P ليبيا'
+                    : 'Planning estimate only, not financial advice • P2P Libya',
+                style: const pw.TextStyle(fontSize: 8.2, color: _muted),
+              ),
+              pw.Text(
+                '${context.pageNumber} / ${context.pagesCount}',
+                style: const pw.TextStyle(fontSize: 8.2, color: _muted),
+              ),
+            ],
+          ),
+        ),
+        build: (context) => [
+          pw.Container(
+            padding: const pw.EdgeInsets.all(16),
+            decoration: pw.BoxDecoration(
+              color: _dark,
+              borderRadius: pw.BorderRadius.circular(10),
+            ),
+            child: pw.Row(
+              children: [
+                if (logoImg != null) ...[
+                  pw.ClipRRect(
+                    horizontalRadius: 8,
+                    verticalRadius: 8,
+                    child: pw.Image(logoImg, width: 42, height: 42),
+                  ),
+                  pw.SizedBox(width: 12),
+                ],
+                pw.Expanded(
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text(
+                        data.title,
+                        style: pw.TextStyle(
+                          fontSize: 16,
+                          fontWeight: pw.FontWeight.bold,
+                          color: _gold,
+                        ),
+                      ),
+                      pw.SizedBox(height: 3),
+                      pw.Text(
+                        '${data.strategyLabel}  •  ${data.sourceModeLabel}  •  $generatedAt',
+                        style: const pw.TextStyle(
+                          fontSize: 9.2,
+                          color: PdfColors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          pw.SizedBox(height: 16),
+          pw.Text(
+            isArabic ? 'ملخص الخطة والأرقام الرئيسية' : 'Plan Key Metrics',
+            style: pw.TextStyle(
+              fontSize: 13,
+              fontWeight: pw.FontWeight.bold,
+              color: _dark,
+            ),
+          ),
+          pw.SizedBox(height: 8),
+          for (var i = 0; i < data.kpis.length; i += 3) ...[
+            pw.Row(
+              children: [
+                for (var j = i; j < i + 3; j++) ...[
+                  if (j < data.kpis.length)
+                    _kpiBox(
+                      label: data.kpis[j].label,
+                      value: data.kpis[j].value,
+                      sub: data.kpis[j].sub,
+                      color: data.kpis[j].isPositive == null
+                          ? _dark
+                          : (data.kpis[j].isPositive! ? _green : _red),
+                    )
+                  else
+                    pw.Expanded(child: pw.SizedBox()),
+                  if (j < i + 2) pw.SizedBox(width: 8),
+                ],
+              ],
+            ),
+            pw.SizedBox(height: 8),
+          ],
+          pw.SizedBox(height: 8),
+          pw.Text(
+            data.tableTitle,
+            style: pw.TextStyle(
+              fontSize: 13,
+              fontWeight: pw.FontWeight.bold,
+              color: _dark,
+            ),
+          ),
+          pw.SizedBox(height: 8),
+          if (data.rows.isNotEmpty)
+            pw.TableHelper.fromTextArray(
+              headerStyle: pw.TextStyle(
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColors.white,
+                fontSize: 8.6,
+              ),
+              headerDecoration: const pw.BoxDecoration(color: _dark),
+              cellStyle: const pw.TextStyle(fontSize: 8.4, color: _dark),
+              cellAlignment: pw.Alignment.center,
+              border: pw.TableBorder.all(color: _border, width: 0.5),
+              headers: data.headers,
+              data: data.rows,
+            ),
+          if (data.notes.trim().isNotEmpty) ...[
+            pw.SizedBox(height: 14),
+            pw.Container(
+              width: double.infinity,
+              padding: const pw.EdgeInsets.all(10),
+              decoration: pw.BoxDecoration(
+                color: _cardBg,
+                borderRadius: pw.BorderRadius.circular(8),
+                border: pw.Border.all(color: _border),
+              ),
+              child: pw.Text(
+                data.notes.trim(),
+                style: const pw.TextStyle(fontSize: 9.2, color: _dark),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    return doc.save();
+  }
+
+  static Future<void> printPlanPdf({
+    required bool isArabic,
+    required PlanPdfData data,
+  }) async {
+    final bytes = await buildPlanPdf(isArabic: isArabic, data: data);
+    await Printing.layoutPdf(
+      name: 'P2P_Libya_Plan.pdf',
+      onLayout: (_) async => bytes,
+    );
+  }
+
+  static Future<void> sharePlanPdf({
+    required bool isArabic,
+    required PlanPdfData data,
+  }) async {
+    final bytes = await buildPlanPdf(isArabic: isArabic, data: data);
+    await Printing.sharePdf(
+      bytes: bytes,
+      filename: 'P2P_Libya_Plan.pdf',
+    );
+  }
+}
+
+class PlanKpiItem {
+  const PlanKpiItem({
+    required this.label,
+    required this.value,
+    this.sub = '',
+    this.isPositive,
+  });
+
+  final String label;
+  final String value;
+  final String sub;
+  final bool? isPositive;
+}
+
+class PlanPdfData {
+  const PlanPdfData({
+    required this.title,
+    required this.strategyLabel,
+    required this.sourceModeLabel,
+    required this.kpis,
+    required this.tableTitle,
+    required this.headers,
+    required this.rows,
+    this.notes = '',
+  });
+
+  final String title;
+  final String strategyLabel;
+  final String sourceModeLabel;
+  final List<PlanKpiItem> kpis;
+  final String tableTitle;
+  final List<String> headers;
+  final List<List<String>> rows;
+  final String notes;
 }

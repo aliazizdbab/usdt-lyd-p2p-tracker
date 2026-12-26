@@ -5,11 +5,13 @@ import 'package:usdt_lyd_tracker/l10n/app_strings.dart';
 import 'package:usdt_lyd_tracker/models/alert_rule.dart';
 import 'package:usdt_lyd_tracker/models/app_settings.dart';
 import 'package:usdt_lyd_tracker/models/price_snapshot.dart';
+import 'package:usdt_lyd_tracker/models/saved_plan.dart';
 import 'package:usdt_lyd_tracker/models/wallet_transaction.dart';
 import 'package:usdt_lyd_tracker/services/alert_engine.dart';
 import 'package:usdt_lyd_tracker/services/cloud_history_service.dart';
 import 'package:usdt_lyd_tracker/services/database_service.dart';
 import 'package:usdt_lyd_tracker/services/market_data_service.dart';
+import 'package:usdt_lyd_tracker/services/planner_calculator.dart';
 import 'package:usdt_lyd_tracker/services/wallet_calculator.dart';
 
 void main() {
@@ -305,5 +307,86 @@ void main() {
       ),
       isFalse,
     );
+  });
+
+  test('PlannerCalculator computes DCA equal & pyramid averages accurately', () {
+    final resEq = PlannerCalculator.calculateDca(
+      existingUsdt: 0,
+      existingAvgCostLyd: 0,
+      budgetLyd: 4000,
+      startPriceLyd: 12.0,
+      stepDropPercent: 5.0,
+      stepsCount: 4,
+      weightMode: DcaWeightMode.equal,
+    );
+    expect(resEq.steps.length, 4);
+    expect(resEq.steps[0].lydToSpend, closeTo(1000.0, 0.01));
+    expect(resEq.steps[3].priceLyd, closeTo(12.0 * 0.85, 0.001));
+
+    final resPyr = PlannerCalculator.calculateDca(
+      existingUsdt: 0,
+      existingAvgCostLyd: 0,
+      budgetLyd: 4000,
+      startPriceLyd: 12.0,
+      stepDropPercent: 5.0,
+      stepsCount: 4,
+      weightMode: DcaWeightMode.pyramid,
+    );
+    // Pyramid invests more on deeper dips so final avg cost must be lower than equal
+    expect(resPyr.finalAvgCostLyd, lessThan(resEq.finalAvgCostLyd));
+  });
+
+  test('PlannerCalculator reverse target average & take-profit house money', () {
+    final tgt = PlannerCalculator.calculateTargetAverage(
+      existingUsdt: 100,
+      existingAvgCostLyd: 12.0,
+      buyPriceLyd: 10.0,
+      desiredAvgCostLyd: 11.0,
+    );
+    expect(tgt.isValid, isTrue);
+    expect(tgt.neededUsdt, closeTo(100.0, 0.001));
+    expect(tgt.neededLyd, closeTo(1000.0, 0.001));
+
+    final tp = PlannerCalculator.calculateTakeProfitLadder(
+      holdingUsdt: 100,
+      avgCostLyd: 10.0,
+      tiers: const [
+        TakeProfitTierInput(percentToSell: 50, targetSellPriceLyd: 12.0), // 600
+        TakeProfitTierInput(percentToSell: 40, targetSellPriceLyd: 12.5), // +500 => 1100 >= 1000!
+      ],
+    );
+    expect(tp.capitalRecoveredTierIndex, 2);
+    expect(tp.houseMoneyUsdt, closeTo(10.0, 0.001));
+    expect(tp.totalProfitLyd, closeTo(200.0, 0.001));
+  });
+
+  test('PlannerCalculator capital risk & scenario simulator', () {
+    final cap = PlannerCalculator.calculateCapitalRisk(
+      totalCapitalLyd: 10000,
+      buyPriceLyd: 11.80,
+      sellPriceLyd: 11.72,
+      feePercent: 0.5,
+      corePct: 50,
+      activePct: 30,
+      dipReservePct: 20,
+      stopLossRiskPct: 5,
+      desiredProfitLyd: 500,
+      targetSellPriceLyd: 12.50,
+    );
+    expect(cap.trueBreakEvenSellLyd, greaterThan(11.80));
+    expect(cap.coreLyd, closeTo(5000, 0.01));
+    expect(cap.maxRiskLyd, closeTo(500, 0.01));
+    expect(cap.requiredUsdtForTargetProfit, greaterThan(0));
+
+    final sim = PlannerCalculator.calculateScenario(
+      currentUsdt: 100,
+      holdingCostLyd: 1100,
+      totalInLyd: 1100,
+      totalOutLyd: 0,
+      referencePriceLyd: 11.50,
+      simulatedPriceLyd: 12.00,
+    );
+    expect(sim.selected.holdingsPnlLyd, closeTo(100.0, 0.01));
+    expect(sim.table.length, 6);
   });
 }

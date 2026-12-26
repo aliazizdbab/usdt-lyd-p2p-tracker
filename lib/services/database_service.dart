@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 import '../models/alert_rule.dart';
 import '../models/app_settings.dart';
 import '../models/price_snapshot.dart';
+import '../models/saved_plan.dart';
 import '../models/wallet_transaction.dart';
 
 class DatabaseService {
@@ -15,6 +16,7 @@ class DatabaseService {
   static const String _walletTable = 'wallet_transactions';
   static const String _alertRulesTable = 'alert_rules';
   static const String _alertEventsTable = 'alert_events';
+  static const String _savedPlansTable = 'saved_plans';
 
   Database? _db;
 
@@ -27,7 +29,7 @@ class DatabaseService {
 
     _db = await openDatabase(
       fullPath,
-      version: 3,
+      version: 4,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE $_tableName (
@@ -49,6 +51,7 @@ class DatabaseService {
         );
         await _createWalletTable(db);
         await _createAlertsTables(db);
+        await _createSavedPlansTable(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -56,6 +59,9 @@ class DatabaseService {
         }
         if (oldVersion < 3) {
           await _createAlertsTables(db);
+        }
+        if (oldVersion < 4) {
+          await _createSavedPlansTable(db);
         }
       },
     );
@@ -114,6 +120,21 @@ class DatabaseService {
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_alert_events_ts ON $_alertEventsTable(timestamp_utc)',
     );
+  }
+
+  Future<void> _createSavedPlansTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $_savedPlansTable (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        plan_type TEXT NOT NULL,
+        source_mode TEXT NOT NULL,
+        config_json TEXT NOT NULL,
+        summary_text TEXT NOT NULL DEFAULT '',
+        created_utc TEXT NOT NULL,
+        updated_utc TEXT NOT NULL
+      )
+    ''');
   }
 
   // ==================== PRICE SNAPSHOTS ====================
@@ -412,6 +433,53 @@ class DatabaseService {
   Future<int> clearAlertEvents() async {
     final db = await database;
     return db.delete(_alertEventsTable);
+  }
+
+  // ==================== SAVED PLANS ====================
+
+  Future<int> insertSavedPlan(SavedPlan plan) async {
+    final db = await database;
+    final map = plan.toMap()..remove('id');
+    return db.insert(_savedPlansTable, map);
+  }
+
+  Future<int> updateSavedPlan(SavedPlan plan) async {
+    if (plan.id == null) return 0;
+    final db = await database;
+    final map = plan.toMap()..remove('id');
+    return db.update(
+      _savedPlansTable,
+      map,
+      where: 'id = ?',
+      whereArgs: [plan.id],
+    );
+  }
+
+  Future<int> deleteSavedPlan(int id) async {
+    final db = await database;
+    return db.delete(_savedPlansTable, where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<List<SavedPlan>> getSavedPlans() async {
+    final db = await database;
+    final rows = await db.query(
+      _savedPlansTable,
+      orderBy: 'updated_utc DESC, id DESC',
+    );
+    return rows.map(SavedPlan.fromMap).toList();
+  }
+
+  Future<void> replaceAllSavedPlans(List<SavedPlan> plans) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete(_savedPlansTable);
+      final batch = txn.batch();
+      for (final p in plans) {
+        final map = p.toMap()..remove('id');
+        batch.insert(_savedPlansTable, map);
+      }
+      await batch.commit(noResult: true);
+    });
   }
 
   Future<void> close() async {

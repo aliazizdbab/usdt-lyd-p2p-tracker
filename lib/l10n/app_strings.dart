@@ -314,4 +314,88 @@ class AppStrings {
   String get deleteAlertConfirmBody => isArabic
       ? 'هل تريد حذف قاعدة التنبيه هذه؟'
       : 'Delete this alert rule?';
+
+  // Planner & Calculator tab
+  String get tabPlanner => isArabic ? 'التخطيط' : 'Planner';
+  String get tabReportsShort => isArabic ? 'النسخ' : 'Backup';
+  String get plannerTitle =>
+      isArabic ? 'الحاسبة والتخطيط المالي' : 'Calculator & Planner';
+  String get planTitleHint =>
+      isArabic ? 'اسم الخطة (مثال: خطة ديسمبر)' : 'Plan title (e.g. Dec DCA)';
+  String get savedPlansBtn => isArabic ? 'خططي المحفوظة' : 'Saved Plans';
+  String get savePlanBtn => isArabic ? 'حفظ الخطة' : 'Save Plan';
+  String get planSavedMsg =>
+      isArabic ? 'تم حفظ الخطة بنجاح' : 'Plan saved successfully';
+  String get noSavedPlans =>
+      isArabic ? 'لا توجد خطط محفوظة بعد.' : 'No saved plans yet.';
+  String get planLoadedMsg => isArabic ? 'تم تحميل الخطة' : 'Plan loaded';
+  String get convertToAlertsBtn =>
+      isArabic ? 'تحويل لتنبيهات' : 'Create Alerts';
+  String alertsCreatedMsg(int n) => isArabic
+      ? 'تم إنشاء $n تنبيهات سعرية نشطة تلقائياً!'
+      : 'Created $n active price alerts!';
+
+  String get sourceAutoWallet =>
+      isArabic ? 'تلقائي (محفظتي)' : 'Auto (My Wallet)';
+  String get sourceManualExternal =>
+      isArabic ? 'يدوي (محفظة خارجية)' : 'Manual (External)';
+  String get existingUsdtLabel => isArabic ? 'رصيد USDT الحالي' : 'Existing USDT';
+  String get existingAvgLabel =>
+      isArabic ? 'متوسط التكلفة الحالي (د.ل)' : 'Current Avg Cost (LYD)';
+  String get existingInLabel =>
+      isArabic ? 'إجمالي الداخل (د.ل)' : 'Total In (LYD)';
+
+  String get toolDca => isArabic ? 'شراء DCA' : 'DCA Buy';
+  String get toolTakeProfit => isArabic ? 'جني الأرباح' : 'Take-Profit';
+  String get toolCapital => isArabic ? 'إدارة رأس المال' : 'Capital & Risk';
+  String get toolSimulator => isArabic ? 'محاكي الأسعار' : 'What-If Sim';
+
+  String get budgetLydLabel => isArabic ? 'رأس المال المخصص (د.ل)' : 'Budget (LYD)';
+  String get startPriceLydLabel => isArabic ? 'سعر البداية (د.ل)' : 'Start Price (LYD)';
+  String get stepsCountLabel => isArabic ? 'عدد الدفعات' : 'Steps';
+  String get stepDropPctLabel => isArabic ? 'نسبة الهبوط لكل دفعة (%)' : 'Drop / Step (%)';
+  String get weightEqual => isArabic ? 'توزيع متساوٍ' : 'Equal';
+  String get weightPyramid => isArabic ? 'متصاعد عند الهبوط' : 'Pyramid (Dip)';
+  String get feePctLabel => isArabic ? 'العمولة (%)' : 'Fee (%)';
+  String get finalUsdtLabel => isArabic ? 'إجمالي USDT النهائي' : 'Final USDT';
+  String get newAvgCostLabel => isArabic ? 'المتوسط الجديد' : 'New Avg Cost';
+  String get breakEvenPriceLabel => isArabic ? 'سعر التعادل الحقيقي' : 'Break-Even Sell';
+  String get costImprovementLabel => isArabic ? 'تحسّن المتوسط' : 'Avg Improvement';
+  String get dcaStepsTableTitle => isArabic ? 'جدول دفعات الشراء التدريجي DCA' : 'DCA Buy Steps';
+
+  String get targetAvgTitle =>
+      isArabic ? 'حاسبة تخفيض متوسط التكلفة العكسية' : 'Reverse Target Avg Cost';
+  String get desiredAvgLabel => isArabic ? 'المتوسط المطلوب (د.ل)' : 'Desired Avg (LYD)';
+  String get buyPriceLabel => isArabic ? 'سعر الشراء الجديد (د.ل)' : 'New Buy Price (LYD)';
+  String get neededToBuyLabel => isArabic ? 'المطلوب شراؤه' : 'Required Buy';
+
+  String get presetConservative => isArabic ? 'متحفظ' : 'Conservative';
+  String get presetBalanced => isArabic ? 'متوازن' : 'Balanced';
+  String get presetAggressive => isArabic ? 'طموح' : 'Aggressive';
+  String get houseMoneyLabel => isArabic ? 'USDT مجاني بعد استرداد رأس المال' : 'House Money USDT';
+  String get capitalRecoveredBadge => isArabic ? 'استرداد رأس المال ✓' : 'Capital Recovered ✓';
+  String get tpTableTitle => isArabic ? 'سلم أهداف البيع وجني الأرباح' : 'Take-Profit Ladder';
+  String get expectedProfitLabel => isArabic ? 'الربح المتوقع' : 'Expected Profit';
+  String get remainingUsdtLabel => isArabic ? 'المتبقي (USDT)' : 'Remaining USDT';
+
+  String get totalCapitalLabel => isArabic ? 'إجمالي رأس المال (د.ل)' : 'Total Capital (LYD)';
+  String get bucketCore => isArabic ? 'أساسي (حفظ)' : 'Core Hold';
+  String get bucketActive => isArabic ? 'تداول P2P' : 'Active P2P';
+  String get bucketDip => isArabic ? 'احتياطي هبوط' : 'Dip Reserve';
+  String get stopLossRiskLabel => isArabic ? 'أقصى مخاطرة (%)' : 'Max Risk (%)';
+  String get maxRiskAmountLabel => isArabic ? 'أقصى خسارة مسموحة' : 'Max Risk Amount';
+  String get spreadCost100Label => isArabic ? 'تكلفة السبريد لكل 100\$' : 'Spread / 100 USDT';
+  String get targetProfitCardTitle =>
+      isArabic ? 'حاسبة الربح المستهدف العكسية' : 'Reverse Target Profit';
+  String get desiredProfitLydLabel =>
+      isArabic ? 'الربح الصافي المطلوب (د.ل)' : 'Desired Profit (LYD)';
+  String get targetSellPriceLabel =>
+      isArabic ? 'سعر البيع المستهدف (د.ل)' : 'Target Sell Price (LYD)';
+
+  String get simulatedPriceLabel =>
+      isArabic ? 'السعر المتوقع (د.ل)' : 'Simulated Price (LYD)';
+  String get scenarioTableTitle =>
+      isArabic ? 'جدول سيناريوهات السعر' : 'Price Scenario Matrix';
+  String get printPlanBtn => isArabic ? 'طباعة PDF' : 'Print PDF';
+  String get sharePlanBtn => isArabic ? 'مشاركة' : 'Share';
 }
