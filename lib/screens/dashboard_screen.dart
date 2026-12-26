@@ -844,6 +844,9 @@ class _DashboardScreenState extends State<DashboardScreen>
         actions: [
           IconButton(
             tooltip: s.keepScreenOnLabel,
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
             onPressed: () {
               final nextVal = !_settings.keepScreenOn;
               unawaited(_applySettings(_settings.copyWith(keepScreenOn: nextVal)));
@@ -857,6 +860,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               _settings.keepScreenOn
                   ? Icons.wb_sunny_rounded
                   : Icons.wb_sunny_outlined,
+              size: 20,
               color: _settings.keepScreenOn
                   ? AppColors.binanceGold
                   : AppColors.textMuted,
@@ -864,11 +868,15 @@ class _DashboardScreenState extends State<DashboardScreen>
           ),
           IconButton(
             tooltip: s.backupCloudTooltip,
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
             onPressed: _openBackupReports,
             icon: Icon(
               _googleUser != null
                   ? Icons.cloud_done_rounded
                   : Icons.cloud_sync_rounded,
+              size: 20,
               color: _googleUser != null
                   ? AppColors.buyGreen
                   : AppColors.textPrimary,
@@ -876,6 +884,9 @@ class _DashboardScreenState extends State<DashboardScreen>
           ),
           IconButton(
             tooltip: s.alertsTitle,
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
             onPressed: () async {
               await Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -899,6 +910,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                   _activeAlertsCount > 0
                       ? Icons.notifications_active_rounded
                       : Icons.notifications_outlined,
+                  size: 20,
                   color: _activeAlertsCount > 0
                       ? AppColors.binanceGold
                       : AppColors.textPrimary,

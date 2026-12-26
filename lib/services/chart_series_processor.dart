@@ -1,0 +1,239 @@
+import 'dart:math' as math;
+
+class TimedValue {
+  const TimedValue({required this.timeSec, required this.value});
+  final int timeSec;
+  final double value;
+}
+
+class ProcessedSeries {
+  const ProcessedSeries({
+    required this.key,
+    required this.solidPoints,
+    required this.dashedSegments,
+    this.livePrice,
+  });
+
+  final String key;
+  final List<TimedValue> solidPoints;
+  final List<List<TimedValue>> dashedSegments;
+  final double? livePrice;
+}
+
+class ChartSeriesProcessor {
+  ChartSeriesProcessor._();
+
+  /// Sorts ascending by `timeSec`, deduplicates identical timestamps (keeping latest),
+  /// drops invalid (`<= 0`, NaN, infinite) values, and optionally removes isolated
+  /// single-point spikes (> 5% off neighbor midpoint while neighbors agree within 2%).
+  static List<TimedValue> cleanSeries(
+    List<TimedValue> raw, {
+    bool filterOutliers = true,
+  }) {
+    if (raw.isEmpty) return const [];
+
+    final byTime = <int, double>{};
+    for (final pt in raw) {
+      if (pt.value.isNaN || pt.value.isInfinite || pt.value <= 0) continue;
+      if (pt.timeSec <= 0) continue;
+      byTime[pt.timeSec] = pt.value;
+    }
+
+    final sortedTimes = byTime.keys.toList()..sort();
+    final cleaned = <TimedValue>[
+      for (final t in sortedTimes) TimedValue(timeSec: t, value: byTime[t]!),
+    ];
+
+    if (!filterOutliers || cleaned.length < 3) return cleaned;
+
+    final out = <TimedValue>[cleaned.first];
+    for (var i = 1; i < cleaned.length - 1; i++) {
+      final prev = cleaned[i - 1].value;
+      final cur = cleaned[i].value;
+      final next = cleaned[i + 1].value;
+      final mid = (prev + next) / 2.0;
+      final neighborsAgree = mid > 0 && ((prev - next).abs() / mid) <= 0.02;
+      final isSpike = mid > 0 && ((cur - mid).abs() / mid) > 0.05;
+      if (neighborsAgree && isSpike) {
+        continue;
+      }
+      out.add(cleaned[i]);
+    }
+    out.add(cleaned.last);
+    return out;
+  }
+
+  /// Aligns multiple series either strictly to their **common overlap window**
+  /// (`overlapOnly: true`) or across the **full union window** (`overlapOnly: false`)
+  /// extending unknown leading/trailing/internal spans as **dashed segments**.
+  static Map<String, ProcessedSeries> processMultiSeries({
+    required Map<String, List<TimedValue>> rawByKey,
+    required bool overlapOnly,
+    required bool percentMode,
+    bool filterOutliers = true,
+  }) {
+    final cleaned = <String, List<TimedValue>>{};
+    rawByKey.forEach((k, list) {
+      final c = cleanSeries(list, filterOutliers: filterOutliers);
+      if (c.isNotEmpty) cleaned[k] = c;
+    });
+    if (cleaned.isEmpty) return const {};
+
+    var globalMin = cleaned.values.first.first.timeSec;
+    var globalMax = cleaned.values.first.last.timeSec;
+    var overlapStart = globalMin;
+    var overlapEnd = globalMax;
+
+    for (final list in cleaned.values) {
+      final s = list.first.timeSec;
+      final e = list.last.timeSec;
+      if (s < globalMin) globalMin = s;
+      if (e > globalMax) globalMax = e;
+      if (s > overlapStart) overlapStart = s;
+      if (e < overlapEnd) overlapEnd = e;
+    }
+
+    // Check whether overlap window actually holds >= 2 points across every series.
+    var effectiveOverlap = overlapOnly && overlapStart < overlapEnd;
+    if (effectiveOverlap) {
+      var anyHasTwo = false;
+      for (final list in cleaned.values) {
+        final count = list
+            .where((p) => p.timeSec >= overlapStart && p.timeSec <= overlapEnd)
+            .length;
+        if (count >= 2) {
+          anyHasTwo = true;
+          break;
+        }
+      }
+      if (!anyHasTwo) effectiveOverlap = false;
+    }
+
+    final result = <String, ProcessedSeries>{};
+
+    cleaned.forEach((key, list) {
+      final liveRaw = list.last.value;
+      List<TimedValue> solid;
+      final dashed = <List<TimedValue>>[];
+
+      if (effectiveOverlap) {
+        solid = list
+            .where((p) => p.timeSec >= overlapStart && p.timeSec <= overlapEnd)
+            .toList();
+        // If a series had readings just before overlapStart but none inside, carry last known flat dashed line.
+        if (solid.isEmpty) {
+          TimedValue? before;
+          for (final p in list) {
+            if (p.timeSec <= overlapStart) before = p;
+          }
+          final carry = before?.value ?? list.first.value;
+          dashed.add([
+            TimedValue(timeSec: overlapStart, value: carry),
+            TimedValue(timeSec: overlapEnd, value: carry),
+          ]);
+        } else {
+          if (solid.first.timeSec > overlapStart) {
+            dashed.add([
+              TimedValue(timeSec: overlapStart, value: solid.first.value),
+              solid.first,
+            ]);
+          }
+          if (solid.last.timeSec < overlapEnd) {
+            dashed.add([
+              solid.last,
+              TimedValue(timeSec: overlapEnd, value: solid.last.value),
+            ]);
+          }
+        }
+      } else {
+        solid = list;
+        // Extend unknown leading span with dashed line.
+        if (solid.first.timeSec > globalMin) {
+          dashed.add([
+            TimedValue(timeSec: globalMin, value: solid.first.value),
+            solid.first,
+          ]);
+        }
+        // Extend unknown trailing span with dashed line.
+        if (solid.last.timeSec < globalMax) {
+          dashed.add([
+            solid.last,
+            TimedValue(timeSec: globalMax, value: solid.last.value),
+          ]);
+        }
+        // Detect unusually large internal gaps (> 6x median step and >= 12 hours).
+        if (solid.length >= 4) {
+          final diffs = <int>[];
+          for (var i = 1; i < solid.length; i++) {
+            final d = solid[i].timeSec - solid[i - 1].timeSec;
+            if (d > 0) diffs.add(d);
+          }
+          if (diffs.isNotEmpty) {
+            diffs.sort();
+            final median = diffs[diffs.length ~/ 2];
+            final gapThresh = math.max(median * 6, 43200);
+            for (var i = 1; i < solid.length; i++) {
+              final d = solid[i].timeSec - solid[i - 1].timeSec;
+              if (d > gapThresh) {
+                dashed.add([
+                  solid[i - 1],
+                  TimedValue(
+                    timeSec: solid[i].timeSec,
+                    value: solid[i - 1].value,
+                  ),
+                ]);
+              }
+            }
+          }
+        }
+      }
+
+      if (percentMode) {
+        final baseVal = solid.isNotEmpty
+            ? solid.first.value
+            : (dashed.isNotEmpty && dashed.first.isNotEmpty
+                ? dashed.first.first.value
+                : liveRaw);
+        if (baseVal > 0) {
+          solid = solid
+              .map(
+                (p) => TimedValue(
+                  timeSec: p.timeSec,
+                  value: ((p.value - baseVal) / baseVal) * 100.0,
+                ),
+              )
+              .toList();
+          for (var i = 0; i < dashed.length; i++) {
+            dashed[i] = dashed[i]
+                .map(
+                  (p) => TimedValue(
+                    timeSec: p.timeSec,
+                    value: ((p.value - baseVal) / baseVal) * 100.0,
+                  ),
+                )
+                .toList();
+          }
+        }
+      }
+
+      result[key] = ProcessedSeries(
+        key: key,
+        solidPoints: solid,
+        dashedSegments: dashed,
+        livePrice: liveRaw,
+      );
+    });
+
+    return result;
+  }
+
+  /// Exact difference and percentage gap between crosshair cursor value and live price.
+  static ({double diff, double pct}) cursorDeltaVsLive(
+    double cursorVal,
+    double liveVal,
+  ) {
+    final diff = cursorVal - liveVal;
+    final pct = liveVal > 0 ? (diff / liveVal) * 100.0 : 0.0;
+    return (diff: diff, pct: pct);
+  }
+}

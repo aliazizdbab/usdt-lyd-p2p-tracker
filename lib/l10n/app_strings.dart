@@ -519,4 +519,30 @@ class AppStrings {
       isArabic ? 'ابتعدا لمسافة ≥' : 'Further than ≥';
   String get alertSamePriceError =>
       isArabic ? 'اختر سعرين مختلفين' : 'Pick two different prices';
+
+  // v2.7.0 Pro Charts, Drawing Tools & Indicators
+  String get modeNavigate => isArabic ? 'تنقل وتكبير' : 'Pan / Zoom';
+  String get modeDraw => isArabic ? 'أدوات الرسم' : 'Draw';
+  String get toolHline => isArabic ? 'خط أفقي' : 'H-Line';
+  String get toolTrendline => isArabic ? 'اتجاه' : 'Trend';
+  String get toolRuler => isArabic ? 'مسطرة' : 'Ruler';
+  String get toolFibRet => isArabic ? 'فيبوناتشي' : 'Fib Ret';
+  String get toolFibExt => isArabic ? 'امتداد فيبو' : 'Fib Ext';
+  String get toolChannel => isArabic ? 'قناة سعرية' : 'Channel';
+  String get toolBox => isArabic ? 'منطقة' : 'Zone';
+  String get toolNote => isArabic ? 'ملاحظة' : 'Note';
+  String get undoBtn => isArabic ? 'تراجع' : 'Undo';
+  String get clearDrawingsBtn => isArabic ? 'مسح الكل' : 'Clear';
+  String get hlineToAlertBtn =>
+      isArabic ? 'تحويل الخط لتنبيه' : 'Line → Alert';
+  String get indEmaSma => 'EMA/SMA';
+  String get indBollinger => 'BOLL';
+  String get indRsi => 'RSI 14';
+  String get indMacd => 'MACD';
+  String get indAutoSr => isArabic ? 'دعم/مقاومة' : 'Auto S/R';
+  String get overlapOnlyLabel => isArabic ? 'المشتركة' : 'Overlap';
+  String get fullRangeLabel => isArabic ? 'الكاملة (متقطع)' : 'Full (Dashed)';
+  String get vsCurrentLabel => isArabic ? 'عن الحالي' : 'vs Live';
+  String get noteDialogTitle => isArabic ? 'إضافة ملاحظة على الشارت' : 'Add Chart Note';
+  String get noteDialogHint => isArabic ? 'اكتب نص الملاحظة...' : 'Enter note text...';
 }

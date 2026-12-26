@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -10,10 +11,15 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/app_settings.dart';
+import '../models/chart_drawing.dart';
 import '../models/lydollar_models.dart';
 import '../models/price_snapshot.dart';
+import '../services/chart_series_processor.dart';
 import '../services/database_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/pro_chart_toolbar.dart';
+import '../widgets/pro_tradingview_html.dart';
+import 'pro_chart_fullscreen_screen.dart';
 
 class AssetDetailChartScreen extends StatefulWidget {
   const AssetDetailChartScreen({
@@ -37,14 +43,19 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
 
   TimeframeFilter _timeframe = TimeframeFilter.all;
   bool _useTradingView = false;
-  bool _tvCandles = false;
   bool _compareP2P = false;
   bool _tvPageReady = false;
   bool _tvLoading = true;
   bool _loading = true;
 
+  DrawingTool _activeTool = DrawingTool.none;
+  ProChartIndicators _indicators = const ProChartIndicators();
+  List<ChartDrawing> _drawings = const [];
+
   List<LydollarRatePoint> _history = const [];
   List<PriceSnapshot> _p2pHistory = const [];
+
+  String get _chartKey => 'asset_${widget.summary.assetKey}';
 
   bool get _canCompareP2P =>
       widget.summary.unit == 'LYD' &&
@@ -56,23 +67,110 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
     _tvController = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(const Color(0xFF0E131D))
+      ..addJavaScriptChannel(
+        'ChartBridge',
+        onMessageReceived: (msg) => unawaited(_handleBridgeMessage(msg.message)),
+      )
       ..setNavigationDelegate(
         NavigationDelegate(
           onPageFinished: (_) {
             _tvPageReady = true;
             if (mounted) setState(() => _tvLoading = false);
-            _pushToTradingView();
+            _pushToTradingView(autoFit: true);
+            _pushDrawings();
           },
         ),
       );
     _loadData();
+    unawaited(_loadDrawings());
   }
 
   Future<void> _ensureTvHtml() async {
     _cachedLibJs ??= await rootBundle.loadString(
       'assets/js/lightweight-charts.standalone.production.js',
     );
-    await _tvController.loadHtmlString(_buildHtml(_cachedLibJs!));
+    await _tvController.loadHtmlString(buildProTradingViewHtml(_cachedLibJs!));
+  }
+
+  Future<void> _loadDrawings() async {
+    final list = await _db.getChartDrawings(_chartKey);
+    if (!mounted) return;
+    setState(() => _drawings = list);
+    _pushDrawings();
+  }
+
+  Future<void> _pushDrawings() async {
+    if (!_tvPageReady) return;
+    final payload = _drawings
+        .map(
+          (d) => {
+            'id': d.id,
+            'tool': d.tool.name,
+            'colorHex': d.colorHex,
+            'text': d.text,
+            'points': d.points.map((p) => p.toJson()).toList(),
+          },
+        )
+        .toList();
+    try {
+      await _tvController.runJavaScript(
+        'window.setProDrawings(${jsonEncode(payload)});',
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _handleBridgeMessage(String raw) async {
+    try {
+      final msg = jsonDecode(raw) as Map<String, dynamic>;
+      final type = msg['type'] as String?;
+      if (type == 'drawingCreated') {
+        final toolName = (msg['tool'] as String?) ?? 'hline';
+        final tool = DrawingTool.values.firstWhere(
+          (e) => e.name == toolName,
+          orElse: () => DrawingTool.hline,
+        );
+        final pts = ((msg['points'] as List?) ?? [])
+            .whereType<Map>()
+            .map((m) => ChartDrawingPoint.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+        if (pts.isEmpty) return;
+        await _db.insertChartDrawing(
+          ChartDrawing(
+            chartKey: _chartKey,
+            tool: tool,
+            points: pts,
+            colorHex: (msg['colorHex'] as String?) ?? tool.defaultColorHex,
+            text: (msg['text'] as String?) ?? '',
+            createdUtc: DateTime.now().toUtc(),
+          ),
+        );
+        await _loadDrawings();
+        if (mounted) {
+          setState(() => _activeTool = DrawingTool.none);
+          await _tvController.runJavaScript("window.setProTool('none');");
+        }
+      } else if (type == 'requestNoteText' && mounted) {
+        final text = await promptChartNoteDialog(context, widget.strings);
+        if (text == null) return;
+        final t = (msg['timeSec'] as num?)?.toInt() ?? 0;
+        final p = (msg['price'] as num?)?.toDouble() ?? 0.0;
+        await _db.insertChartDrawing(
+          ChartDrawing(
+            chartKey: _chartKey,
+            tool: DrawingTool.note,
+            points: [ChartDrawingPoint(timeSec: t, price: p)],
+            colorHex: DrawingTool.note.defaultColorHex,
+            text: text,
+            createdUtc: DateTime.now().toUtc(),
+          ),
+        );
+        await _loadDrawings();
+        if (mounted) {
+          setState(() => _activeTool = DrawingTool.none);
+          await _tvController.runJavaScript("window.setProTool('none');");
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadData() async {
@@ -97,34 +195,88 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
     _pushToTradingView();
   }
 
-  Future<void> _pushToTradingView() async {
+  Future<void> _pushToTradingView({bool autoFit = false}) async {
     if (!_useTradingView || !_tvPageReady) return;
-    final payload = {
-      'title': widget.summary.labelFor(isArabic: widget.strings.isArabic),
-      'unit': widget.summary.unit,
-      'isRtl': widget.strings.isArabic,
-      'candles': _tvCandles,
-      'compareP2P': _compareP2P && _canCompareP2P,
-      'points': _history
+    final rawByKey = <String, List<TimedValue>>{
+      widget.summary.assetKey: _history
           .map(
-            (e) => {
-              't': (e.timestampUtc.millisecondsSinceEpoch ~/ 1000) + 7200,
-              'v': e.price,
-            },
-          )
-          .toList(),
-      'p2p': _p2pHistory
-          .map(
-            (e) => {
-              't': (e.timestampUtc.millisecondsSinceEpoch ~/ 1000) + 7200,
-              'v': e.buyBestPrice,
-            },
+            (e) => TimedValue(
+              timeSec: e.timestampUtc.millisecondsSinceEpoch ~/ 1000,
+              value: e.price,
+            ),
           )
           .toList(),
     };
+    if (_compareP2P && _canCompareP2P && _p2pHistory.isNotEmpty) {
+      rawByKey['p2p_buy'] = _p2pHistory
+          .map(
+            (e) => TimedValue(
+              timeSec: e.timestampUtc.millisecondsSinceEpoch ~/ 1000,
+              value: e.buyBestPrice,
+            ),
+          )
+          .toList();
+    }
+
+    final processed = ChartSeriesProcessor.processMultiSeries(
+      rawByKey: rawByKey,
+      overlapOnly: false,
+      percentMode: false,
+      filterOutliers: true,
+    );
+
+    final seriesList = <Map<String, dynamic>>[];
+    final mainProc = processed[widget.summary.assetKey];
+    if (mainProc != null) {
+      seriesList.add({
+        'key': widget.summary.assetKey,
+        'label': widget.summary.labelFor(isArabic: widget.strings.isArabic),
+        'color': '#F0B90B',
+        'solid': mainProc.solidPoints
+            .map((p) => {'time': p.timeSec, 'value': p.value})
+            .toList(),
+        'dashed': mainProc.dashedSegments
+            .map(
+              (seg) =>
+                  seg.map((p) => {'time': p.timeSec, 'value': p.value}).toList(),
+            )
+            .toList(),
+      });
+    }
+    final p2pProc = processed['p2p_buy'];
+    if (p2pProc != null) {
+      seriesList.add({
+        'key': 'p2p_buy',
+        'label': widget.strings.isArabic ? 'شراء P2P' : 'P2P Buy',
+        'color': '#0ECB81',
+        'solid': p2pProc.solidPoints
+            .map((p) => {'time': p.timeSec, 'value': p.value})
+            .toList(),
+        'dashed': p2pProc.dashedSegments
+            .map(
+              (seg) =>
+                  seg.map((p) => {'time': p.timeSec, 'value': p.value}).toList(),
+            )
+            .toList(),
+      });
+    }
+
+    final payload = {
+      'mode': 'compare',
+      'title': widget.summary.labelFor(isArabic: widget.strings.isArabic),
+      'unit': widget.summary.unit,
+      'isRtl': widget.strings.isArabic,
+      'autoFit': autoFit,
+      'indicators': _indicators.toJsMap(),
+      'labels': {
+        'vsLive': widget.strings.vsCurrentLabel,
+        'gap': widget.strings.isArabic ? 'الفرق' : 'Gap',
+      },
+      'series': seriesList,
+    };
     try {
       await _tvController.runJavaScript(
-        'window.renderAssetChart(${jsonEncode(payload)});',
+        'window.setProChartData(${jsonEncode(payload)});',
       );
     } catch (_) {}
   }
@@ -363,19 +515,51 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                           },
                         ),
                       if (_useTradingView)
-                        FilterChip(
-                          label: Text(_tvCandles ? s.tvCandles : s.tvArea),
-                          selected: _tvCandles,
-                          selectedColor: AppColors.binanceGoldSoft,
-                          checkmarkColor: AppColors.binanceGold,
-                          labelStyle: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.binanceGold,
+                        ProChartToolbar(
+                          strings: s,
+                          activeTool: _activeTool,
+                          indicators: _indicators,
+                          hasDrawings: _drawings.isNotEmpty,
+                          lastHlinePrice: null,
+                          onToolChanged: (tool) {
+                            setState(() => _activeTool = tool);
+                            unawaited(
+                              _tvController
+                                  .runJavaScript("window.setProTool('${tool.name}');"),
+                            );
+                          },
+                          onIndicatorsChanged: (next) {
+                            setState(() => _indicators = next);
+                            _pushToTradingView(autoFit: false);
+                          },
+                          onUndo: () async {
+                            if (_drawings.isEmpty || _drawings.last.id == null) {
+                              return;
+                            }
+                            await _db.deleteChartDrawing(_drawings.last.id!);
+                            await _loadDrawings();
+                          },
+                          onClear: () async {
+                            await _db.clearChartDrawings(_chartKey);
+                            await _loadDrawings();
+                          },
+                          onFit: () => unawaited(
+                            _tvController.runJavaScript('window.fitProChart();'),
                           ),
-                          onSelected: (v) {
-                            setState(() => _tvCandles = v);
-                            _pushToTradingView();
+                          onFullscreen: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => ProChartFullscreenScreen(
+                                  strings: s,
+                                  title: widget.summary
+                                      .labelFor(isArabic: s.isArabic),
+                                  child: AssetDetailChartScreen(
+                                    strings: s,
+                                    summary: widget.summary,
+                                  ),
+                                ),
+                              ),
+                            );
                           },
                         ),
                     ],
@@ -384,7 +568,9 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
 
                   // Chart Box
                   Container(
-                    height: 300,
+                    height: _useTradingView && (_indicators.rsi || _indicators.macd)
+                        ? 440
+                        : 320,
                     padding: _useTradingView
                         ? EdgeInsets.zero
                         : const EdgeInsets.fromLTRB(10, 16, 10, 10),
@@ -606,74 +792,54 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
             ),
           ),
         ),
+        lineTouchData: LineTouchData(
+          handleBuiltInTouches: true,
+          touchTooltipData: LineTouchTooltipData(
+            getTooltipColor: (_) => AppColors.surfaceElevated,
+            tooltipBorder: const BorderSide(color: AppColors.border),
+            getTooltipItems: (touchedSpots) {
+              final live = _history.isNotEmpty ? _history.last.price : 0.0;
+              return touchedSpots.map((barSpot) {
+                final idx = barSpot.x.round().clamp(0, _history.length - 1);
+                final pt = _history[idx];
+                final delta =
+                    ChartSeriesProcessor.cursorDeltaVsLive(barSpot.y, live);
+                final sign = delta.diff >= 0 ? '+' : '';
+                return LineTooltipItem(
+                  '${barSpot.y.toStringAsFixed(barSpot.y >= 100 ? 0 : 2)} ${widget.summary.unit}\n',
+                  const TextStyle(
+                    color: AppColors.binanceGold,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                  ),
+                  children: [
+                    TextSpan(
+                      text:
+                          '${widget.strings.vsCurrentLabel}: $sign${delta.diff.toStringAsFixed(2)} ($sign${delta.pct.toStringAsFixed(2)}%)\n',
+                      style: TextStyle(
+                        color: delta.diff >= 0
+                            ? AppColors.buyGreen
+                            : AppColors.sellRed,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 10,
+                      ),
+                    ),
+                    TextSpan(
+                      text: pt.timestampLibya,
+                      style: const TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 9.5,
+                      ),
+                    ),
+                  ],
+                );
+              }).toList();
+            },
+          ),
+        ),
         lineBarsData: bars,
       ),
     );
-  }
-
-  String _buildHtml(String js) {
-    return '''<!DOCTYPE html>
-<html><head><meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
-<style>
-  *{box-sizing:border-box;margin:0;padding:0;}
-  html,body{width:100%;height:100%;overflow:hidden;background:#0E131D;color:#ECEFF4;font-family:-apple-system,sans-serif;touch-action:none;}
-  .shell{display:flex;flex-direction:column;width:100%;height:100%;}
-  #hud{flex:0 0 auto;background:#131926;border-bottom:1px solid #222C3E;padding:6px 10px;font-size:11px;}
-  #cv{flex:1 1 auto;min-height:0;}
-  .y{color:#F0B90B;font-weight:700;} .g{color:#0ECB81;font-weight:700;} .m{color:#8E9AAF;}
-</style></head>
-<body><div class="shell"><div id="hud"></div><div id="cv"></div></div>
-<script>$js</script>
-<script>
-(function(){
-  const cv=document.getElementById('cv');
-  const hud=document.getElementById('hud');
-  const chart=LightweightCharts.createChart(cv,{
-    width:cv.clientWidth,height:cv.clientHeight,
-    layout:{background:{type:'solid',color:'#0E131D'},textColor:'#8E9AAF',fontSize:11,attributionLogo:false},
-    grid:{vertLines:{color:'rgba(38,48,66,.35)',style:1},horzLines:{color:'rgba(38,48,66,.35)',style:1}},
-    rightPriceScale:{borderColor:'#222C3E',minimumWidth:54},
-    timeScale:{borderColor:'#222C3E',timeVisible:true,secondsVisible:false,fixLeftEdge:true},
-    handleScroll:{horzTouchDrag:true,vertTouchDrag:false,pressedMouseMove:true,mouseWheel:true},
-    handleScale:{pinch:true,mouseWheel:true,axisPressedMouseMove:true},
-  });
-  let series=[];
-  window.renderAssetChart=function(cfg){
-    for(const s of series){try{chart.removeSeries(s);}catch(_){}}
-    series=[];
-    hud.setAttribute('dir',cfg.isRtl?'rtl':'ltr');
-    const pts=(cfg.points||[]).map(p=>({time:Math.floor(p.t),value:Number(p.v)})).sort((a,b)=>a.time-b.time);
-    const map=new Map();for(const p of pts)map.set(p.time,p);
-    const clean=Array.from(map.values()).sort((a,b)=>a.time-b.time);
-    if(!clean.length)return;
-    const last=clean[clean.length-1];
-    hud.innerHTML='<span class="y">'+cfg.title+'</span> • <span class="y">'+last.value.toFixed(last.value>=100?0:2)+' '+cfg.unit+'</span>'+(cfg.compareP2P?' • <span class="g">P2P USDT</span>':'');
-    if(cfg.candles){
-      const cs=[];let prev=null;
-      for(const p of clean){
-        const o=prev!==null?prev:p.value;
-        cs.push({time:p.time,open:o,high:Math.max(o,p.value),low:Math.min(o,p.value),close:p.value});
-        prev=p.value;
-      }
-      const s=chart.addCandlestickSeries({upColor:'#0ECB81',downColor:'#F6465D',borderUpColor:'#0ECB81',borderDownColor:'#F6465D',wickUpColor:'#0ECB81',wickDownColor:'#F6465D'});
-      s.setData(cs);series.push(s);
-    }else{
-      const s=chart.addAreaSeries({lineColor:'#F0B90B',topColor:'rgba(240,185,11,.28)',bottomColor:'rgba(14,19,29,.02)',lineWidth:2.4});
-      s.setData(clean);series.push(s);
-    }
-    if(cfg.compareP2P && Array.isArray(cfg.p2p) && cfg.p2p.length){
-      const pm=new Map();for(const p of cfg.p2p)pm.set(Math.floor(p.t),{time:Math.floor(p.t),value:Number(p.v)});
-      const pclean=Array.from(pm.values()).sort((a,b)=>a.time-b.time);
-      const ps=chart.addLineSeries({color:'#0ECB81',lineWidth:2.0,lineStyle:2});
-      ps.setData(pclean);series.push(ps);
-    }
-    chart.applyOptions({width:cv.clientWidth,height:cv.clientHeight});
-    chart.timeScale().fitContent();
-  };
-  new ResizeObserver(()=>chart.applyOptions({width:cv.clientWidth,height:cv.clientHeight})).observe(cv);
-})();
-</script></body></html>''';
   }
 }
 

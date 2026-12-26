@@ -1,15 +1,25 @@
-import 'dart:math' as math;
+import 'dart:async';
+import 'dart:convert';
 
-import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 import '../l10n/app_strings.dart';
+import '../models/alert_rule.dart';
 import '../models/app_settings.dart';
+import '../models/chart_drawing.dart';
 import '../models/lydollar_models.dart';
 import '../models/price_snapshot.dart';
+import '../screens/pro_chart_fullscreen_screen.dart';
+import '../services/chart_series_processor.dart';
 import '../services/database_service.dart';
 import '../theme/app_theme.dart';
 import 'custom_compare_card.dart';
+import 'pro_chart_toolbar.dart';
+import 'pro_tradingview_html.dart';
 
 class CustomCompareChartCard extends StatefulWidget {
   const CustomCompareChartCard({
@@ -20,6 +30,7 @@ class CustomCompareChartCard extends StatefulWidget {
     required this.selectedKeys,
     required this.onKeysChanged,
     required this.dataVersion,
+    this.isFullscreen = false,
   });
 
   final AppStrings strings;
@@ -28,8 +39,10 @@ class CustomCompareChartCard extends StatefulWidget {
   final List<String> selectedKeys;
   final ValueChanged<List<String>> onKeysChanged;
   final int dataVersion;
+  final bool isFullscreen;
 
   static const int maxSeries = 6;
+  static const String chartKey = 'custom_compare';
 
   static const List<Color> palette = [
     AppColors.buyGreen,
@@ -40,9 +53,15 @@ class CustomCompareChartCard extends StatefulWidget {
     Color(0xFF14B8A6),
   ];
 
-  /// Normalizes a series of (x, y) points to percentage change from the first
-  /// positive value, allowing different-scale assets (e.g. USD vs Gold) to be
-  /// compared cleanly on the same chart.
+  static String _colorHex(Color c) => switch (c) {
+        AppColors.buyGreen => '#0ECB81',
+        AppColors.sellRed => '#F6465D',
+        AppColors.binanceGold => '#F0B90B',
+        AppColors.infoBlue => '#3B82F6',
+        _ => '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}',
+      };
+
+  /// Kept for backward-compatible unit tests.
   static List<({double x, double y})> normalizeToPercent(
     List<({double x, double y})> raw,
   ) {
@@ -65,16 +84,54 @@ class CustomCompareChartCard extends StatefulWidget {
 }
 
 class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
+  static String? _cachedLibJs;
+
   final DatabaseService _db = DatabaseService.instance;
+  late final WebViewController _controller;
+
   TimeframeFilter _timeframe = TimeframeFilter.d7;
   bool _percentMode = false;
-  bool _loading = true;
-  Map<String, List<({double x, double y})>> _seriesRaw = const {};
+  bool _overlapOnly = true;
+  bool _pageReady = false;
+  bool _loadingHtml = true;
+
+  DrawingTool _activeTool = DrawingTool.none;
+  ProChartIndicators _indicators = const ProChartIndicators();
+  List<ChartDrawing> _drawings = const [];
+  Map<String, List<TimedValue>> _rawByKey = const {};
 
   @override
   void initState() {
     super.initState();
-    _loadData();
+    _controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(const Color(0xFF0E131D))
+      ..addJavaScriptChannel(
+        'ChartBridge',
+        onMessageReceived: (msg) => unawaited(_handleBridgeMessage(msg.message)),
+      )
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onPageFinished: (_) {
+            _pageReady = true;
+            if (mounted) setState(() => _loadingHtml = false);
+            _pushToChart(autoFit: true);
+            _pushDrawings();
+          },
+        ),
+      );
+    unawaited(_initAll());
+  }
+
+  Future<void> _initAll() async {
+    _cachedLibJs ??= await rootBundle.loadString(
+      'assets/js/lightweight-charts.standalone.production.js',
+    );
+    await Future.wait([
+      _controller.loadHtmlString(buildProTradingViewHtml(_cachedLibJs!)),
+      _loadData(),
+      _loadDrawings(),
+    ]);
   }
 
   @override
@@ -83,7 +140,7 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
     final keysChanged = !_listEquals(oldWidget.selectedKeys, widget.selectedKeys);
     final versionChanged = oldWidget.dataVersion != widget.dataVersion;
     if (keysChanged || versionChanged) {
-      _loadData();
+      unawaited(_loadData(autoFit: keysChanged));
     }
   }
 
@@ -95,15 +152,18 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
     return true;
   }
 
-  Future<void> _loadData() async {
+  Future<void> _loadDrawings() async {
+    final list = await _db.getChartDrawings(CustomCompareChartCard.chartKey);
+    if (!mounted) return;
+    setState(() => _drawings = list);
+    _pushDrawings();
+  }
+
+  Future<void> _loadData({bool autoFit = false}) async {
     final keys = widget.selectedKeys;
     if (keys.isEmpty) {
-      if (mounted) {
-        setState(() {
-          _seriesRaw = const {};
-          _loading = false;
-        });
-      }
+      if (mounted) setState(() => _rawByKey = const {});
+      _pushToChart(autoFit: autoFit);
       return;
     }
 
@@ -111,17 +171,17 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
     final libyaKeys =
         keys.where((k) => !CustomCompareCard.p2pKeys.contains(k)).toList();
 
-    final nextData = <String, List<({double x, double y})>>{};
+    final nextRaw = <String, List<TimedValue>>{};
 
     if (needsP2p) {
       try {
         final snaps = await _db.getSnapshots(
           timeframe: _timeframe,
-          maxPoints: 180,
+          maxPoints: 400,
         );
         for (final k in keys) {
           if (!CustomCompareCard.p2pKeys.contains(k)) continue;
-          final pts = <({double x, double y})>[];
+          final pts = <TimedValue>[];
           for (final s in snaps) {
             final y = switch (k) {
               'p2p_buy' => s.buyBestPrice,
@@ -131,9 +191,14 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
               'p2p_spread' => s.spread,
               _ => s.buyBestPrice,
             };
-            pts.add((x: s.timestampUtc.millisecondsSinceEpoch.toDouble(), y: y));
+            pts.add(
+              TimedValue(
+                timeSec: s.timestampUtc.millisecondsSinceEpoch ~/ 1000,
+                value: y,
+              ),
+            );
           }
-          if (pts.isNotEmpty) nextData[k] = pts;
+          if (pts.isNotEmpty) nextRaw[k] = pts;
         }
       } catch (_) {}
     }
@@ -144,14 +209,14 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
           final hist = await _db.getLydollarHistory(
             k,
             timeframe: _timeframe,
-            maxPoints: 180,
+            maxPoints: 400,
           );
           if (hist.isNotEmpty) {
-            nextData[k] = hist
+            nextRaw[k] = hist
                 .map(
-                  (p) => (
-                    x: p.timestampUtc.millisecondsSinceEpoch.toDouble(),
-                    y: p.price,
+                  (p) => TimedValue(
+                    timeSec: p.timestampUtc.millisecondsSinceEpoch ~/ 1000,
+                    value: p.price,
                   ),
                 )
                 .toList();
@@ -161,10 +226,206 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
     );
 
     if (!mounted) return;
-    setState(() {
-      _seriesRaw = nextData;
-      _loading = false;
-    });
+    setState(() => _rawByKey = nextRaw);
+    _pushToChart(autoFit: autoFit);
+  }
+
+  Future<void> _pushToChart({bool autoFit = false}) async {
+    if (!_pageReady) return;
+    final processed = ChartSeriesProcessor.processMultiSeries(
+      rawByKey: _rawByKey,
+      overlapOnly: _overlapOnly,
+      percentMode: _percentMode,
+      filterOutliers: true,
+    );
+
+    final seriesPayload = <Map<String, dynamic>>[];
+    for (var i = 0; i < widget.selectedKeys.length; i++) {
+      final key = widget.selectedKeys[i];
+      final proc = processed[key];
+      if (proc == null) continue;
+      final color = CustomCompareChartCard.palette[i % CustomCompareChartCard.palette.length];
+      seriesPayload.add({
+        'key': key,
+        'label': _labelForKey(key),
+        'color': CustomCompareChartCard._colorHex(color),
+        'solid': proc.solidPoints
+            .map((p) => {'time': p.timeSec, 'value': p.value})
+            .toList(),
+        'dashed': proc.dashedSegments
+            .map(
+              (seg) => seg
+                  .map((p) => {'time': p.timeSec, 'value': p.value})
+                  .toList(),
+            )
+            .toList(),
+      });
+    }
+
+    final cfg = {
+      'mode': 'compare',
+      'isRtl': widget.strings.isArabic,
+      'title': widget.strings.customCompareChartTitle,
+      'unit': _percentMode ? '%' : (widget.strings.isArabic ? 'د.ل' : 'LYD'),
+      'percentMode': _percentMode,
+      'autoFit': autoFit,
+      'indicators': _indicators.toJsMap(),
+      'labels': {
+        'vsLive': widget.strings.vsCurrentLabel,
+        'gap': widget.strings.isArabic ? 'الفرق' : 'Gap',
+      },
+      'series': seriesPayload,
+    };
+
+    try {
+      await _controller.runJavaScript(
+        'window.setProChartData(${jsonEncode(cfg)});',
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _pushDrawings() async {
+    if (!_pageReady) return;
+    final payload = _drawings
+        .map(
+          (d) => {
+            'id': d.id,
+            'tool': d.tool.name,
+            'colorHex': d.colorHex,
+            'text': d.text,
+            'points': d.points.map((p) => p.toJson()).toList(),
+          },
+        )
+        .toList();
+    try {
+      await _controller.runJavaScript(
+        'window.setProDrawings(${jsonEncode(payload)});',
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _handleBridgeMessage(String raw) async {
+    try {
+      final msg = jsonDecode(raw) as Map<String, dynamic>;
+      final type = msg['type'] as String?;
+      if (type == 'drawingCreated') {
+        final toolName = (msg['tool'] as String?) ?? 'hline';
+        final tool = DrawingTool.values.firstWhere(
+          (e) => e.name == toolName,
+          orElse: () => DrawingTool.hline,
+        );
+        final pts = ((msg['points'] as List?) ?? [])
+            .whereType<Map>()
+            .map((m) => ChartDrawingPoint.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+        if (pts.isEmpty) return;
+        final drawing = ChartDrawing(
+          chartKey: CustomCompareChartCard.chartKey,
+          tool: tool,
+          points: pts,
+          colorHex: (msg['colorHex'] as String?) ?? tool.defaultColorHex,
+          text: (msg['text'] as String?) ?? '',
+          createdUtc: DateTime.now().toUtc(),
+        );
+        await _db.insertChartDrawing(drawing);
+        await _loadDrawings();
+        if (mounted) {
+          setState(() => _activeTool = DrawingTool.none);
+          await _controller.runJavaScript("window.setProTool('none');");
+        }
+      } else if (type == 'requestNoteText' && mounted) {
+        final text = await promptChartNoteDialog(context, widget.strings);
+        if (text == null) return;
+        final t = (msg['timeSec'] as num?)?.toInt() ?? 0;
+        final p = (msg['price'] as num?)?.toDouble() ?? 0.0;
+        await _db.insertChartDrawing(
+          ChartDrawing(
+            chartKey: CustomCompareChartCard.chartKey,
+            tool: DrawingTool.note,
+            points: [ChartDrawingPoint(timeSec: t, price: p)],
+            colorHex: DrawingTool.note.defaultColorHex,
+            text: text,
+            createdUtc: DateTime.now().toUtc(),
+          ),
+        );
+        await _loadDrawings();
+        if (mounted) {
+          setState(() => _activeTool = DrawingTool.none);
+          await _controller.runJavaScript("window.setProTool('none');");
+        }
+      }
+    } catch (_) {}
+  }
+
+  double? get _lastHlinePrice {
+    for (var i = _drawings.length - 1; i >= 0; i--) {
+      if (_drawings[i].tool == DrawingTool.hline &&
+          _drawings[i].points.isNotEmpty) {
+        return _drawings[i].points.first.price;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _convertHlineToAlert(double price) async {
+    final s = widget.strings;
+    final liveBuy = widget.latestP2p?.buyBestPrice ?? price;
+    final rule = AlertRule(
+      category: AlertCategory.priceTarget,
+      metric: AlertMetric.buyBest,
+      condition: price >= liveBuy ? AlertCondition.above : AlertCondition.below,
+      threshold: double.parse(price.toStringAsFixed(2)),
+      createdUtc: DateTime.now().toUtc(),
+    );
+    await _db.insertAlertRule(rule);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            s.isArabic
+                ? 'تم إنشاء تنبيه عند ${price.toStringAsFixed(2)} د.ل'
+                : 'Alert created at ${price.toStringAsFixed(2)} LYD',
+          ),
+        ),
+      );
+  }
+
+  void _setTool(DrawingTool tool) {
+    setState(() => _activeTool = tool);
+    unawaited(_controller.runJavaScript("window.setProTool('${tool.name}');"));
+  }
+
+  Future<void> _undoDrawing() async {
+    if (_drawings.isEmpty || _drawings.last.id == null) return;
+    await _db.deleteChartDrawing(_drawings.last.id!);
+    await _loadDrawings();
+  }
+
+  Future<void> _clearDrawings() async {
+    await _db.clearChartDrawings(CustomCompareChartCard.chartKey);
+    await _loadDrawings();
+  }
+
+  void _openFullscreen() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ProChartFullscreenScreen(
+          strings: widget.strings,
+          title: widget.strings.customCompareChartTitle,
+          child: CustomCompareChartCard(
+            strings: widget.strings,
+            latestP2p: widget.latestP2p,
+            libyaSummaries: widget.libyaSummaries,
+            selectedKeys: widget.selectedKeys,
+            onKeysChanged: widget.onKeysChanged,
+            dataVersion: widget.dataVersion,
+            isFullscreen: true,
+          ),
+        ),
+      ),
+    );
   }
 
   String _labelForKey(String key) {
@@ -187,8 +448,13 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
     return key;
   }
 
-  Color _colorForIndex(int idx) =>
-      CustomCompareChartCard.palette[idx % CustomCompareChartCard.palette.length];
+  String _tfLabel(TimeframeFilter tf) => switch (tf) {
+        TimeframeFilter.h1 => '1H',
+        TimeframeFilter.h24 => '24H',
+        TimeframeFilter.d7 => '7D',
+        TimeframeFilter.d30 => '30D',
+        TimeframeFilter.all => widget.strings.isArabic ? 'الكل' : 'All',
+      };
 
   void _openPickerSheet() {
     showModalBottomSheet<void>(
@@ -211,470 +477,291 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
     );
   }
 
-  String _formatTime(double epochMs) {
-    final dt = DateTime.fromMillisecondsSinceEpoch(epochMs.round(), isUtc: true)
-        .add(const Duration(hours: 2));
-    final hh = dt.hour.toString().padLeft(2, '0');
-    final mm = dt.minute.toString().padLeft(2, '0');
-    if (_timeframe == TimeframeFilter.h1 || _timeframe == TimeframeFilter.h24) {
-      return '$hh:$mm';
-    }
-    final mo = dt.month.toString().padLeft(2, '0');
-    final dd = dt.day.toString().padLeft(2, '0');
-    return '$mo/$dd';
-  }
-
-  String _tfLabel(TimeframeFilter tf) => switch (tf) {
-        TimeframeFilter.h1 => '1H',
-        TimeframeFilter.h24 => '24H',
-        TimeframeFilter.d7 => '7D',
-        TimeframeFilter.d30 => '30D',
-        TimeframeFilter.all => widget.strings.isArabic ? 'الكل' : 'All',
-      };
-
   @override
   Widget build(BuildContext context) {
     final s = widget.strings;
-    final plotted = <({String key, Color color, List<({double x, double y})> pts})>[];
-    var minX = double.infinity;
-    var maxX = double.negativeInfinity;
-    var minY = double.infinity;
-    var maxY = double.negativeInfinity;
+    final chartBox = Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFF0E131D),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          WebViewWidget(
+            controller: _controller,
+            gestureRecognizers: {
+              Factory<OneSequenceGestureRecognizer>(
+                () => EagerGestureRecognizer(),
+              ),
+            },
+          ),
+          if (_loadingHtml)
+            const Center(
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: AppColors.binanceGold,
+              ),
+            ),
+        ],
+      ),
+    );
 
-    for (var i = 0; i < widget.selectedKeys.length; i++) {
-      final key = widget.selectedKeys[i];
-      final raw = _seriesRaw[key];
-      if (raw == null || raw.isEmpty) continue;
-      final pts = _percentMode
-          ? CustomCompareChartCard.normalizeToPercent(raw)
-          : raw;
-      if (pts.isEmpty) continue;
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Header row
+        Row(
+          children: [
+            const Icon(
+              Icons.multiline_chart_rounded,
+              size: 18,
+              color: AppColors.binanceGold,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                s.customCompareChartTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ),
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: _openPickerSheet,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppColors.binanceGoldSoft,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: AppColors.binanceGold.withValues(alpha: 0.6),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.tune_rounded,
+                      size: 13,
+                      color: AppColors.binanceGold,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      s.customizeBtn,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.binanceGold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
 
-      for (final p in pts) {
-        if (p.x < minX) minX = p.x;
-        if (p.x > maxX) maxX = p.x;
-        if (p.y < minY) minY = p.y;
-        if (p.y > maxY) maxY = p.y;
-      }
-      plotted.add((key: key, color: _colorForIndex(i), pts: pts));
-    }
+        // Timeframes
+        Row(
+          children: [
+            for (final tf in TimeframeFilter.values) ...[
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () {
+                    if (_timeframe == tf) return;
+                    setState(() => _timeframe = tf);
+                    unawaited(_loadData(autoFit: true));
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: _timeframe == tf
+                          ? AppColors.binanceGold
+                          : AppColors.surfaceElevated,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      _tfLabel(tf),
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: _timeframe == tf
+                            ? AppColors.background
+                            : AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (tf != TimeframeFilter.all) const SizedBox(width: 4),
+            ],
+          ],
+        ),
+        const SizedBox(height: 6),
 
-    final hasChart = plotted.isNotEmpty && minX.isFinite && minY.isFinite;
-    if (hasChart) {
-      if ((maxX - minX).abs() < 1) {
-        minX -= 60000;
-        maxX += 60000;
-      }
-      final yRange = (maxY - minY).abs();
-      final pad = yRange < 1e-4 ? (minY.abs() * 0.02 + 0.1) : yRange * 0.12;
-      minY -= pad;
-      maxY += pad;
-    }
+        // Scale + Overlap/Full row
+        Row(
+          children: [
+            Expanded(
+              child: _SegmentedPair(
+                leftLabel: s.scalePriceMode,
+                rightLabel: s.scalePercentMode,
+                isLeft: !_percentMode,
+                onChanged: (isLeft) {
+                  setState(() => _percentMode = !isLeft);
+                  unawaited(_pushToChart(autoFit: true));
+                },
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: _SegmentedPair(
+                leftLabel: s.overlapOnlyLabel,
+                rightLabel: s.fullRangeLabel,
+                isLeft: _overlapOnly,
+                onChanged: (isLeft) {
+                  setState(() => _overlapOnly = isLeft);
+                  unawaited(_pushToChart(autoFit: true));
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
 
-    final lineBars = plotted.map((ser) {
-      return LineChartBarData(
-        spots: ser.pts.map((p) => FlSpot(p.x, p.y)).toList(),
-        isCurved: true,
-        curveSmoothness: 0.22,
-        color: ser.color,
-        barWidth: 2.2,
-        isStrokeCapRound: true,
-        dotData: FlDotData(show: ser.pts.length <= 2),
-        belowBarData: BarAreaData(show: false),
+        // Pro Toolbar (Pan/Zoom, Draw 8 tools, 5 Indicators, Undo/Clear, H-Line->Alert, Fullscreen)
+        ProChartToolbar(
+          strings: s,
+          activeTool: _activeTool,
+          indicators: _indicators,
+          hasDrawings: _drawings.isNotEmpty,
+          lastHlinePrice: _lastHlinePrice,
+          onToolChanged: _setTool,
+          onIndicatorsChanged: (next) {
+            setState(() => _indicators = next);
+            unawaited(_pushToChart(autoFit: false));
+          },
+          onUndo: () => unawaited(_undoDrawing()),
+          onClear: () => unawaited(_clearDrawings()),
+          onFit: () => unawaited(_controller.runJavaScript('window.fitProChart();')),
+          onHlineToAlert: (price) => unawaited(_convertHlineToAlert(price)),
+          onFullscreen: widget.isFullscreen ? null : _openFullscreen,
+        ),
+        const SizedBox(height: 8),
+
+        // Chart Canvas
+        if (widget.isFullscreen)
+          Expanded(child: chartBox)
+        else
+          SizedBox(
+            height: (_indicators.rsi || _indicators.macd) ? 430 : 320,
+            child: chartBox,
+          ),
+      ],
+    );
+
+    if (widget.isFullscreen) {
+      return Padding(
+        padding: const EdgeInsets.all(10),
+        child: content,
       );
-    }).toList();
+    }
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: AppColors.border),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.multiline_chart_rounded,
-                size: 18,
-                color: AppColors.binanceGold,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  s.customCompareChartTitle,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ),
-              InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: _openPickerSheet,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.binanceGoldSoft,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: AppColors.binanceGold.withValues(alpha: 0.6),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.tune_rounded,
-                        size: 14,
-                        color: AppColors.binanceGold,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        s.customizeBtn,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.binanceGold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-
-          // Timeframe + Scale Toggle
-          Row(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: TimeframeFilter.values.map((tf) {
-                      final selected = _timeframe == tf;
-                      return Padding(
-                        padding: const EdgeInsetsDirectional.only(end: 5),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(8),
-                          onTap: () {
-                            if (_timeframe == tf) return;
-                            setState(() {
-                              _timeframe = tf;
-                              _loading = true;
-                            });
-                            _loadData();
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: selected
-                                  ? AppColors.binanceGold
-                                  : AppColors.surfaceElevated,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              _tfLabel(tf),
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                color: selected
-                                    ? AppColors.background
-                                    : AppColors.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Container(
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceElevated,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _ModeMiniBtn(
-                      label: s.scalePriceMode,
-                      selected: !_percentMode,
-                      onTap: () => setState(() => _percentMode = false),
-                    ),
-                    _ModeMiniBtn(
-                      label: s.scalePercentMode,
-                      selected: _percentMode,
-                      onTap: () => setState(() => _percentMode = true),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-
-          // Legend Chips
-          if (widget.selectedKeys.isNotEmpty) ...[
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: List.generate(widget.selectedKeys.length, (i) {
-                final key = widget.selectedKeys[i];
-                final color = _colorForIndex(i);
-                final raw = _seriesRaw[key];
-                String? valBadge;
-                if (raw != null && raw.isNotEmpty) {
-                  if (_percentMode) {
-                    final norm = CustomCompareChartCard.normalizeToPercent(raw);
-                    if (norm.isNotEmpty) {
-                      final lastPct = norm.last.y;
-                      valBadge =
-                          '${lastPct >= 0 ? '+' : ''}${lastPct.toStringAsFixed(2)}%';
-                    }
-                  } else {
-                    final lastV = raw.last.y;
-                    valBadge = lastV.toStringAsFixed(lastV >= 100 ? 0 : 2);
-                  }
-                }
-                return Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: color.withValues(alpha: 0.4)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          color: color,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        valBadge != null
-                            ? '${_labelForKey(key)}: $valBadge'
-                            : _labelForKey(key),
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: color,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      InkWell(
-                        onTap: () {
-                          final next = widget.selectedKeys
-                              .where((k) => k != key)
-                              .toList();
-                          widget.onKeysChanged(next);
-                        },
-                        child: Icon(
-                          Icons.close_rounded,
-                          size: 13,
-                          color: color.withValues(alpha: 0.8),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }),
-            ),
-            const SizedBox(height: 10),
-          ],
-
-          // Chart Area
-          SizedBox(
-            height: 220,
-            child: _loading
-                ? const Center(
-                    child: SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: AppColors.binanceGold,
-                      ),
-                    ),
-                  )
-                : !hasChart
-                    ? Center(
-                        child: Text(
-                          s.noChartDataYet,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                      )
-                    : Directionality(
-                        textDirection: TextDirection.ltr,
-                        child: LineChart(
-                          LineChartData(
-                            minX: minX,
-                            maxX: maxX,
-                            minY: minY,
-                            maxY: maxY,
-                            clipData: const FlClipData.all(),
-                            gridData: FlGridData(
-                              show: true,
-                              drawVerticalLine: false,
-                              getDrawingHorizontalLine: (_) => FlLine(
-                                color: AppColors.border.withValues(alpha: 0.45),
-                                strokeWidth: 0.8,
-                              ),
-                            ),
-                            borderData: FlBorderData(show: false),
-                            titlesData: FlTitlesData(
-                              topTitles: const AxisTitles(
-                                sideTitles: SideTitles(showTitles: false),
-                              ),
-                              rightTitles: const AxisTitles(
-                                sideTitles: SideTitles(showTitles: false),
-                              ),
-                              leftTitles: AxisTitles(
-                                sideTitles: SideTitles(
-                                  showTitles: true,
-                                  reservedSize: 48,
-                                  getTitlesWidget: (val, meta) {
-                                    final text = _percentMode
-                                        ? '${val >= 0 ? '+' : ''}${val.toStringAsFixed(1)}%'
-                                        : val.toStringAsFixed(
-                                            val.abs() >= 100 ? 0 : 2,
-                                          );
-                                    return SideTitleWidget(
-                                      meta: meta,
-                                      child: Text(
-                                        text,
-                                        style: const TextStyle(
-                                          fontSize: 9.5,
-                                          color: AppColors.textMuted,
-                                          fontFeatures: [
-                                            FontFeature.tabularFigures(),
-                                          ],
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                              bottomTitles: AxisTitles(
-                                sideTitles: SideTitles(
-                                  showTitles: true,
-                                  reservedSize: 22,
-                                  interval: math.max(1, (maxX - minX) / 4),
-                                  getTitlesWidget: (val, meta) {
-                                    if (val <= minX || val >= maxX) {
-                                      return const SizedBox.shrink();
-                                    }
-                                    return SideTitleWidget(
-                                      meta: meta,
-                                      child: Text(
-                                        _formatTime(val),
-                                        style: const TextStyle(
-                                          fontSize: 9,
-                                          color: AppColors.textMuted,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            ),
-                            lineTouchData: LineTouchData(
-                              touchTooltipData: LineTouchTooltipData(
-                                fitInsideHorizontally: true,
-                                fitInsideVertically: true,
-                                getTooltipColor: (_) => AppColors.surfaceElevated,
-                                getTooltipItems: (touchedSpots) {
-                                  return touchedSpots.map((spot) {
-                                    final barIdx = spot.barIndex;
-                                    final meta = plotted[barIdx];
-                                    final label = _labelForKey(meta.key);
-                                    final valStr = _percentMode
-                                        ? '${spot.y >= 0 ? '+' : ''}${spot.y.toStringAsFixed(2)}%'
-                                        : spot.y.toStringAsFixed(
-                                            spot.y.abs() >= 100 ? 0 : 2,
-                                          );
-                                    final prefix = spot == touchedSpots.first
-                                        ? '${_formatTime(spot.x)}\n'
-                                        : '';
-                                    return LineTooltipItem(
-                                      '$prefix$label: $valStr',
-                                      TextStyle(
-                                        color: meta.color,
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 10.5,
-                                      ),
-                                    );
-                                  }).toList();
-                                },
-                              ),
-                            ),
-                            lineBarsData: lineBars,
-                          ),
-                        ),
-                      ),
-          ),
-        ],
-      ),
+      child: content,
     );
   }
 }
 
-class _ModeMiniBtn extends StatelessWidget {
-  const _ModeMiniBtn({
-    required this.label,
-    required this.selected,
-    required this.onTap,
+class _SegmentedPair extends StatelessWidget {
+  const _SegmentedPair({
+    required this.leftLabel,
+    required this.rightLabel,
+    required this.isLeft,
+    required this.onChanged,
   });
 
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
+  final String leftLabel;
+  final String rightLabel;
+  final bool isLeft;
+  final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(7),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.binanceGoldSoft : Colors.transparent,
-          borderRadius: BorderRadius.circular(7),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 10.5,
-            fontWeight: FontWeight.w800,
-            color: selected ? AppColors.binanceGold : AppColors.textMuted,
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceElevated,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: () => onChanged(true),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: isLeft ? AppColors.binanceGoldSoft : Colors.transparent,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  leftLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: isLeft ? AppColors.binanceGold : AppColors.textMuted,
+                  ),
+                ),
+              ),
+            ),
           ),
-        ),
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: () => onChanged(false),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: !isLeft ? AppColors.binanceGoldSoft : Colors.transparent,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  rightLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: !isLeft ? AppColors.binanceGold : AppColors.textMuted,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

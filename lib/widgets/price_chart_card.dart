@@ -6,9 +6,10 @@ import 'package:flutter/material.dart';
 import '../l10n/app_strings.dart';
 import '../models/app_settings.dart';
 import '../models/price_snapshot.dart';
+import '../services/chart_series_processor.dart';
 import '../theme/app_theme.dart';
 
-class PriceChartCard extends StatelessWidget {
+class PriceChartCard extends StatefulWidget {
   const PriceChartCard({
     super.key,
     required this.strings,
@@ -34,11 +35,23 @@ class PriceChartCard extends StatelessWidget {
   final ValueChanged<TimeframeFilter> onTimeframeChanged;
   final ValueChanged<PriceMetricMode> onMetricModeChanged;
 
+  @override
+  State<PriceChartCard> createState() => _PriceChartCardState();
+}
+
+class _PriceChartCardState extends State<PriceChartCard> {
+  double _zoom = 1.0; // 1.0 = full window, up to 6.0
+  double _pan = 1.0; // 0.0 = start, 1.0 = latest
+
   double _valueFor(PriceSnapshot s) {
-    if (isBuyChart) {
-      return metricMode == PriceMetricMode.best ? s.buyBestPrice : s.buyAvgPrice;
+    if (widget.isBuyChart) {
+      return widget.metricMode == PriceMetricMode.best
+          ? s.buyBestPrice
+          : s.buyAvgPrice;
     }
-    return metricMode == PriceMetricMode.best ? s.sellBestPrice : s.sellAvgPrice;
+    return widget.metricMode == PriceMetricMode.best
+        ? s.sellBestPrice
+        : s.sellAvgPrice;
   }
 
   String _timeframeLabel(TimeframeFilter tf) {
@@ -52,14 +65,15 @@ class PriceChartCard extends StatelessWidget {
       case TimeframeFilter.d30:
         return '30D';
       case TimeframeFilter.all:
-        return strings.isArabic ? 'الكل' : 'All';
+        return widget.strings.isArabic ? 'الكل' : 'All';
     }
   }
 
   String _xLabel(PriceSnapshot s) {
     final ly = PriceSnapshot.toLibyaDateTime(s.timestampUtc);
     String two(int n) => n.toString().padLeft(2, '0');
-    if (timeframe == TimeframeFilter.h1 || timeframe == TimeframeFilter.h24) {
+    if (widget.timeframe == TimeframeFilter.h1 ||
+        widget.timeframe == TimeframeFilter.h24) {
       return '${two(ly.hour)}:${two(ly.minute)}';
     }
     return '${two(ly.month)}/${two(ly.day)}';
@@ -67,6 +81,16 @@ class PriceChartCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = widget.strings;
+    final accentColor = widget.accentColor;
+    final title = widget.title;
+    final subtitle = widget.subtitle;
+    final timeframe = widget.timeframe;
+    final metricMode = widget.metricMode;
+    final onTimeframeChanged = widget.onTimeframeChanged;
+    final onMetricModeChanged = widget.onMetricModeChanged;
+    final snapshots = widget.snapshots;
+
     final values = snapshots.map(_valueFor).toList();
     final hasData = values.isNotEmpty;
 
@@ -226,8 +250,55 @@ class PriceChartCard extends StatelessWidget {
                 _StatPill(label: strings.maxLabel, value: maxV.toStringAsFixed(2)),
               ],
             ),
+            if (values.length >= 6) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Zoom out',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                    icon: const Icon(Icons.zoom_out_rounded, size: 18, color: AppColors.textSecondary),
+                    onPressed: _zoom > 1.0
+                        ? () => setState(() => _zoom = math.max(1.0, _zoom - 0.8))
+                        : null,
+                  ),
+                  IconButton(
+                    tooltip: 'Zoom in',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                    icon: const Icon(Icons.zoom_in_rounded, size: 18, color: AppColors.binanceGold),
+                    onPressed: _zoom < 6.0
+                        ? () => setState(() => _zoom = math.min(6.0, _zoom + 0.8))
+                        : null,
+                  ),
+                  if (_zoom > 1.05) ...[
+                    Expanded(
+                      child: Slider(
+                        value: _pan.clamp(0.0, 1.0),
+                        activeColor: accentColor,
+                        onChanged: (v) => setState(() => _pan = v),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Reset',
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                      icon: const Icon(Icons.restart_alt_rounded, size: 16, color: AppColors.textMuted),
+                      onPressed: () => setState(() {
+                        _zoom = 1.0;
+                        _pan = 1.0;
+                      }),
+                    ),
+                  ],
+                ],
+              ),
+            ],
           ],
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           SizedBox(
             height: 220,
             child: !hasData
@@ -279,24 +350,48 @@ class PriceChartCard extends StatelessWidget {
   }
 
   Widget _buildChart(List<double> values, double minV, double maxV) {
+    final strings = widget.strings;
+    final accentColor = widget.accentColor;
+    final snapshots = widget.snapshots;
+    final livePrice = values.isNotEmpty ? values.last : 0.0;
     final isSingle = values.length == 1;
     final spots = <FlSpot>[];
     for (var i = 0; i < values.length; i++) {
       spots.add(FlSpot(i.toDouble(), values[i]));
     }
 
-    final range = (maxV - minV).abs();
+    var winStart = 0.0;
+    var winEnd = (values.length - 1).toDouble();
+    if (!isSingle && _zoom > 1.05) {
+      final totalSpan = math.max(1.0, winEnd);
+      final visSpan = math.max(2.0, totalSpan / _zoom);
+      winStart = (totalSpan - visSpan) * _pan.clamp(0.0, 1.0);
+      winEnd = winStart + visSpan;
+    }
+
+    final visVals = isSingle
+        ? values
+        : [
+            for (var i = winStart.floor().clamp(0, values.length - 1);
+                i <= winEnd.ceil().clamp(0, values.length - 1);
+                i++)
+              values[i],
+          ];
+    final visMin = visVals.reduce(math.min);
+    final visMax = visVals.reduce(math.max);
+    final range = (visMax - visMin).abs();
     final padding = range < 0.02 ? 0.08 : range * 0.22;
-    final chartMinY = math.max(0.0, minV - padding);
-    final chartMaxY = maxV + padding;
-    final xInterval = math.max(1.0, (values.length / 4).ceilToDouble());
+    final chartMinY = math.max(0.0, visMin - padding);
+    final chartMaxY = visMax + padding;
+    final xInterval = math.max(1.0, ((winEnd - winStart) / 4).ceilToDouble());
 
     return LineChart(
       LineChartData(
-        minX: isSingle ? -0.5 : 0,
-        maxX: isSingle ? 0.5 : (values.length - 1).toDouble(),
+        minX: isSingle ? -0.5 : winStart,
+        maxX: isSingle ? 0.5 : winEnd,
         minY: chartMinY,
         maxY: chartMaxY,
+        clipData: const FlClipData.all(),
         extraLinesData: isSingle
             ? ExtraLinesData(
                 horizontalLines: [
@@ -389,14 +484,30 @@ class PriceChartCard extends StatelessWidget {
             getTooltipItems: (touchedSpots) => touchedSpots.map((barSpot) {
               final idx = barSpot.x.round().clamp(0, snapshots.length - 1);
               final snap = snapshots[idx];
+              final delta = ChartSeriesProcessor.cursorDeltaVsLive(
+                barSpot.y,
+                livePrice,
+              );
+              final sign = delta.diff >= 0 ? '+' : '';
               return LineTooltipItem(
                 '${barSpot.y.toStringAsFixed(3)} ${strings.lyd}\n',
                 TextStyle(
                   color: accentColor,
                   fontWeight: FontWeight.w800,
-                  fontSize: 13,
+                  fontSize: 12.5,
                 ),
                 children: [
+                  TextSpan(
+                    text:
+                        '${strings.vsCurrentLabel}: $sign${delta.diff.toStringAsFixed(2)} ($sign${delta.pct.toStringAsFixed(2)}%)\n',
+                    style: TextStyle(
+                      color: delta.diff >= 0
+                          ? AppColors.buyGreen
+                          : AppColors.sellRed,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 10,
+                    ),
+                  ),
                   TextSpan(
                     text: snap.timestampLibya,
                     style: const TextStyle(

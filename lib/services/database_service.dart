@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../models/alert_rule.dart';
 import '../models/app_settings.dart';
+import '../models/chart_drawing.dart';
 import '../models/lydollar_models.dart';
 import '../models/price_snapshot.dart';
 import '../models/saved_plan.dart';
@@ -20,6 +21,7 @@ class DatabaseService {
   static const String _savedPlansTable = 'saved_plans';
   static const String _lydollarRatesTable = 'lydollar_rates';
   static const String _lydollarNewsTable = 'lydollar_news';
+  static const String _chartDrawingsTable = 'chart_drawings';
 
   Database? _db;
 
@@ -32,7 +34,7 @@ class DatabaseService {
 
     _db = await openDatabase(
       fullPath,
-      version: 7,
+      version: 8,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE $_tableName (
@@ -56,6 +58,7 @@ class DatabaseService {
         await _createAlertsTables(db);
         await _createSavedPlansTable(db);
         await _createLydollarTables(db);
+        await _createChartDrawingsTable(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -89,9 +92,63 @@ class DatabaseService {
             );
           } catch (_) {}
         }
+        if (oldVersion < 8) {
+          await _createChartDrawingsTable(db);
+        }
       },
     );
     return _db!;
+  }
+
+  // ==================== CHART DRAWINGS ====================
+
+  Future<List<ChartDrawing>> getChartDrawings(String chartKey) async {
+    final db = await database;
+    final rows = await db.query(
+      _chartDrawingsTable,
+      where: 'chart_key = ?',
+      whereArgs: [chartKey],
+      orderBy: 'id ASC',
+    );
+    return rows.map(ChartDrawing.fromMap).toList();
+  }
+
+  Future<List<ChartDrawing>> getAllChartDrawings() async {
+    final db = await database;
+    final rows = await db.query(_chartDrawingsTable, orderBy: 'id ASC');
+    return rows.map(ChartDrawing.fromMap).toList();
+  }
+
+  Future<int> insertChartDrawing(ChartDrawing drawing) async {
+    final db = await database;
+    final map = drawing.toMap()..remove('id');
+    return db.insert(_chartDrawingsTable, map);
+  }
+
+  Future<void> deleteChartDrawing(int id) async {
+    final db = await database;
+    await db.delete(_chartDrawingsTable, where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> clearChartDrawings(String chartKey) async {
+    final db = await database;
+    await db.delete(
+      _chartDrawingsTable,
+      where: 'chart_key = ?',
+      whereArgs: [chartKey],
+    );
+  }
+
+  Future<void> replaceAllChartDrawings(List<ChartDrawing> drawings) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete(_chartDrawingsTable);
+      final batch = txn.batch();
+      for (final d in drawings) {
+        batch.insert(_chartDrawingsTable, d.toMap()..remove('id'));
+      }
+      await batch.commit(noResult: true);
+    });
   }
 
   Future<void> _createWalletTable(Database db) async {
@@ -718,6 +775,23 @@ class DatabaseService {
       limit: limit,
     );
     return rows.map(LydollarNewsItem.fromMap).toList();
+  }
+
+  Future<void> _createChartDrawingsTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $_chartDrawingsTable (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        chart_key TEXT NOT NULL,
+        tool TEXT NOT NULL,
+        points_json TEXT NOT NULL,
+        color_hex TEXT NOT NULL,
+        text TEXT NOT NULL DEFAULT '',
+        created_utc TEXT NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_chart_drawings_key ON $_chartDrawingsTable(chart_key)',
+    );
   }
 
   Future<void> close() async {

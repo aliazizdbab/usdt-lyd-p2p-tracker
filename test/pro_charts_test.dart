@@ -1,0 +1,106 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:usdt_lyd_tracker/models/chart_drawing.dart';
+import 'package:usdt_lyd_tracker/services/chart_series_processor.dart';
+
+void main() {
+  group('ChartDrawing serialization', () {
+    test('round-trips all 8 drawing tools via SQLite map and JSON', () {
+      final now = DateTime.utc(2026, 12, 26, 15);
+      for (final tool in DrawingTool.values.where((t) => t != DrawingTool.none)) {
+        final d = ChartDrawing(
+          id: 42,
+          chartKey: 'custom_compare',
+          tool: tool,
+          points: [
+            const ChartDrawingPoint(timeSec: 1700000000, price: 11.25),
+            if (tool.requiredPoints >= 2)
+              const ChartDrawingPoint(timeSec: 1700003600, price: 11.55),
+            if (tool.requiredPoints >= 3)
+              const ChartDrawingPoint(timeSec: 1700007200, price: 11.35),
+          ],
+          colorHex: tool.defaultColorHex,
+          text: tool == DrawingTool.note ? 'دعم قوي' : '',
+          createdUtc: now,
+        );
+
+        final fromDb = ChartDrawing.fromMap(d.toMap());
+        expect(fromDb.tool, tool);
+        expect(fromDb.points.length, tool.requiredPoints);
+        expect(fromDb.chartKey, 'custom_compare');
+        expect(fromDb.text, d.text);
+
+        final fromJson = ChartDrawing.fromMap(d.toJson());
+        expect(fromJson.tool, tool);
+        expect(fromJson.points.first.price, 11.25);
+      }
+    });
+  });
+
+  group('ChartSeriesProcessor', () {
+    test('cleanSeries sorts, deduplicates, drops invalid, and removes isolated spike', () {
+      final cleaned = ChartSeriesProcessor.cleanSeries(const [
+        TimedValue(timeSec: 300, value: 11.50),
+        TimedValue(timeSec: 100, value: 11.45),
+        TimedValue(timeSec: 200, value: 12.60), // isolated spike > 5% while neighbors agree
+        TimedValue(timeSec: 300, value: 11.48), // duplicate keeps latest
+        TimedValue(timeSec: 400, value: -1.0), // invalid dropped
+        TimedValue(timeSec: 500, value: 11.51),
+      ]);
+
+      expect(cleaned.map((p) => p.timeSec).toList(), [100, 300, 500]);
+      expect(cleaned[1].value, 11.48);
+    });
+
+    test('processMultiSeries overlapOnly trims cleanly to common range', () {
+      final res = ChartSeriesProcessor.processMultiSeries(
+        rawByKey: {
+          'usd_cash': const [
+            TimedValue(timeSec: 100, value: 11.20),
+            TimedValue(timeSec: 200, value: 11.25),
+            TimedValue(timeSec: 300, value: 11.30),
+            TimedValue(timeSec: 400, value: 11.28),
+          ],
+          'p2p_buy': const [
+            TimedValue(timeSec: 300, value: 11.60),
+            TimedValue(timeSec: 400, value: 11.65),
+          ],
+        },
+        overlapOnly: true,
+        percentMode: false,
+      );
+
+      expect(res['usd_cash']!.solidPoints.map((p) => p.timeSec).toList(), [300, 400]);
+      expect(res['p2p_buy']!.solidPoints.map((p) => p.timeSec).toList(), [300, 400]);
+      expect(res['p2p_buy']!.dashedSegments, isEmpty);
+    });
+
+    test('processMultiSeries full range generates dashed gap-fill extension segments', () {
+      final res = ChartSeriesProcessor.processMultiSeries(
+        rawByKey: {
+          'usd_cash': const [
+            TimedValue(timeSec: 100, value: 11.20),
+            TimedValue(timeSec: 400, value: 11.28),
+          ],
+          'p2p_buy': const [
+            TimedValue(timeSec: 300, value: 11.60),
+            TimedValue(timeSec: 400, value: 11.65),
+          ],
+        },
+        overlapOnly: false,
+        percentMode: false,
+      );
+
+      final p2p = res['p2p_buy']!;
+      expect(p2p.dashedSegments.length, 1);
+      expect(p2p.dashedSegments.first.first.timeSec, 100);
+      expect(p2p.dashedSegments.first.last.timeSec, 300);
+      expect(p2p.dashedSegments.first.first.value, 11.60);
+    });
+
+    test('cursorDeltaVsLive computes exact diff and percentage', () {
+      final d = ChartSeriesProcessor.cursorDeltaVsLive(11.40, 12.00);
+      expect(d.diff, closeTo(-0.60, 0.0001));
+      expect(d.pct, closeTo(-5.0, 0.0001));
+    });
+  });
+}
