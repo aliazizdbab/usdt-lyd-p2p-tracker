@@ -115,10 +115,13 @@ class _SettingsSheetState extends State<SettingsSheet> {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: AppSettings.availableIntervals.map((m) {
-                  final selected = _draft.intervalMinutes == m;
+                children: AppSettings.availableRefreshSeconds.map((sec) {
+                  final selected = _draft.refreshSeconds == sec;
+                  final label = sec < 60
+                      ? (s.isArabic ? '$sec ث' : '${sec}s')
+                      : (s.isArabic ? '${sec ~/ 60} د' : '${sec ~/ 60}m');
                   return ChoiceChip(
-                    label: Text(s.minutesLabel(m)),
+                    label: Text(label),
                     selected: selected,
                     selectedColor: AppColors.binanceGold,
                     backgroundColor: AppColors.surfaceElevated,
@@ -127,7 +130,12 @@ class _SettingsSheetState extends State<SettingsSheet> {
                       fontWeight: FontWeight.w700,
                       fontSize: 12,
                     ),
-                    onSelected: (_) => _update(_draft.copyWith(intervalMinutes: m)),
+                    onSelected: (_) => _update(
+                      _draft.copyWith(
+                        refreshSeconds: sec,
+                        intervalMinutes: (sec / 60).ceil().clamp(1, 60),
+                      ),
+                    ),
                   );
                 }).toList(),
               ),

@@ -8,7 +8,8 @@ enum ChartViewMode { classic, tradingView }
 
 class AppSettings {
   const AppSettings({
-    this.intervalMinutes = 5,
+    this.intervalMinutes = 1,
+    this.refreshSeconds = 10,
     this.languageCode = 'ar',
     this.filterOutliers = true,
     this.autoCheckUpdates = true,
@@ -23,8 +24,19 @@ class AppSettings {
 
   static const String defaultGithubRepo = 'aliazizdbab/usdt-lyd-p2p-tracker';
   static const List<int> availableIntervals = [1, 2, 5, 10, 15, 30, 60];
+  static const List<int> availableRefreshSeconds = [
+    5,
+    10,
+    15,
+    30,
+    60,
+    120,
+    300,
+    900,
+  ];
 
   final int intervalMinutes;
+  final int refreshSeconds;
   final String languageCode;
   final bool filterOutliers;
   final bool autoCheckUpdates;
@@ -40,6 +52,7 @@ class AppSettings {
 
   AppSettings copyWith({
     int? intervalMinutes,
+    int? refreshSeconds,
     String? languageCode,
     bool? filterOutliers,
     bool? autoCheckUpdates,
@@ -53,6 +66,7 @@ class AppSettings {
   }) =>
       AppSettings(
         intervalMinutes: intervalMinutes ?? this.intervalMinutes,
+        refreshSeconds: refreshSeconds ?? this.refreshSeconds,
         languageCode: languageCode ?? this.languageCode,
         filterOutliers: filterOutliers ?? this.filterOutliers,
         autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
@@ -67,6 +81,7 @@ class AppSettings {
 
   Map<String, dynamic> toBackupJson() => {
         'interval_minutes': intervalMinutes,
+        'refresh_seconds': refreshSeconds,
         'language_code': languageCode,
         'filter_outliers': filterOutliers,
         'auto_check_updates': autoCheckUpdates,
@@ -82,6 +97,7 @@ class AppSettings {
     final modeStr = json['chart_view_mode'] as String?;
     return copyWith(
       intervalMinutes: (json['interval_minutes'] as num?)?.toInt(),
+      refreshSeconds: (json['refresh_seconds'] as num?)?.toInt(),
       languageCode: json['language_code'] as String?,
       filterOutliers: json['filter_outliers'] as bool?,
       autoCheckUpdates: json['auto_check_updates'] as bool?,
@@ -98,6 +114,7 @@ class AppSettings {
   }
 
   static const _kInterval = 'interval_minutes';
+  static const _kRefreshSeconds = 'refresh_seconds';
   static const _kLanguage = 'language_code';
   static const _kFilterOutliers = 'filter_outliers';
   static const _kAutoCheckUpdates = 'auto_check_updates';
@@ -116,7 +133,8 @@ class AppSettings {
         ? ChartViewMode.tradingView
         : ChartViewMode.classic;
     return AppSettings(
-      intervalMinutes: prefs.getInt(_kInterval) ?? 5,
+      intervalMinutes: prefs.getInt(_kInterval) ?? 1,
+      refreshSeconds: prefs.getInt(_kRefreshSeconds) ?? 10,
       languageCode: prefs.getString(_kLanguage) ?? 'ar',
       filterOutliers: prefs.getBool(_kFilterOutliers) ?? true,
       autoCheckUpdates: prefs.getBool(_kAutoCheckUpdates) ?? true,
@@ -133,6 +151,7 @@ class AppSettings {
   Future<void> save() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_kInterval, intervalMinutes);
+    await prefs.setInt(_kRefreshSeconds, refreshSeconds);
     await prefs.setString(_kLanguage, languageCode);
     await prefs.setBool(_kFilterOutliers, filterOutliers);
     await prefs.setBool(_kAutoCheckUpdates, autoCheckUpdates);

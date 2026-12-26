@@ -21,8 +21,11 @@ Future<void> liveMonitorMain() async {
   WidgetsFlutterBinding.ensureInitialized();
   DartPluginRegistrant.ensureInitialized();
   await NotificationService.instance.initialize();
+  var isRunning = false;
 
   Future<void> runTick() async {
+    if (isRunning) return;
+    isRunning = true;
     final p2p = BinanceP2PService();
     final lydollar = LydollarService();
     try {
@@ -54,11 +57,12 @@ Future<void> liveMonitorMain() async {
     } finally {
       p2p.dispose();
       lydollar.dispose();
+      isRunning = false;
     }
   }
 
   await runTick();
-  Timer.periodic(const Duration(seconds: 60), (_) => unawaited(runTick()));
+  Timer.periodic(const Duration(seconds: 30), (_) => unawaited(runTick()));
 }
 
 Future<void> main() async {

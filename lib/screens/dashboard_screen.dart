@@ -59,6 +59,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   Timer? _retryTimer;
   Timer? _driveBackupDebounce;
   Timer? _lydollarTimer;
+  DateTime? _lastCloudHistorySyncUtc;
 
   int _selectedTab = 0;
   late int _secondsRemaining;
@@ -97,7 +98,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _settings = widget.initialSettings;
-    _secondsRemaining = _settings.intervalMinutes * 60;
+    _secondsRemaining = _settings.refreshSeconds;
     _bootstrap();
   }
 
@@ -155,14 +156,21 @@ class _DashboardScreenState extends State<DashboardScreen>
     final age = latest == null
         ? const Duration(days: 1)
         : DateTime.now().toUtc().difference(latest.timestampUtc);
-    if (age.inSeconds >= 60) {
-      unawaited(_syncAll(includeCloudHistory: true));
+    if (age.inSeconds >= _settings.refreshSeconds) {
+      unawaited(_syncAll(includeCloudHistory: _shouldSyncCloudHistory()));
     }
+  }
+
+  bool _shouldSyncCloudHistory() {
+    final last = _lastCloudHistorySyncUtc;
+    if (last == null) return true;
+    return DateTime.now().toUtc().difference(last) >=
+        const Duration(minutes: 5);
   }
 
   void _startLydollarTimer() {
     _lydollarTimer?.cancel();
-    _lydollarTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+    _lydollarTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted) {
         unawaited(_syncLydollarQuick());
       }
@@ -199,15 +207,15 @@ class _DashboardScreenState extends State<DashboardScreen>
   void _startCountdownTicker() {
     _countdownTimer?.cancel();
     if (_secondsRemaining <= 0 ||
-        _secondsRemaining > _settings.intervalMinutes * 60) {
-      _secondsRemaining = _settings.intervalMinutes * 60;
+        _secondsRemaining > _settings.refreshSeconds) {
+      _secondsRemaining = _settings.refreshSeconds;
     }
 
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted || _isRefreshing) return;
       if (_secondsRemaining <= 1) {
-        setState(() => _secondsRemaining = _settings.intervalMinutes * 60);
-        unawaited(_syncAll(includeCloudHistory: true));
+        setState(() => _secondsRemaining = _settings.refreshSeconds);
+        unawaited(_syncAll(includeCloudHistory: _shouldSyncCloudHistory()));
       } else {
         setState(() => _secondsRemaining -= 1);
       }
@@ -353,12 +361,15 @@ class _DashboardScreenState extends State<DashboardScreen>
     String? liveError;
 
     final cloudFuture = includeCloudHistory
-        ? _cloudService
-            .fetchCloudHistory(
-              githubRepo: _settings.githubRepo,
-              forceFullResync: forceFullCloudResync,
-            )
-            .catchError((_) => const <PriceSnapshot>[])
+        ? () {
+            _lastCloudHistorySyncUtc = DateTime.now().toUtc();
+            return _cloudService
+                .fetchCloudHistory(
+                  githubRepo: _settings.githubRepo,
+                  forceFullResync: forceFullCloudResync,
+                )
+                .catchError((_) => const <PriceSnapshot>[]);
+          }()
         : Future.value(const <PriceSnapshot>[]);
 
     final liveFuture = _p2pService
@@ -399,7 +410,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     if (mounted) {
       setState(() {
         _isRefreshing = false;
-        _secondsRemaining = _settings.intervalMinutes * 60;
+        _secondsRemaining = _settings.refreshSeconds;
         _errorBanner = liveSnapshot == null ? liveError : null;
       });
 
@@ -411,17 +422,18 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   Future<void> _applySettings(AppSettings next) async {
-    final intervalChanged = next.intervalMinutes != _settings.intervalMinutes;
+    final refreshChanged = next.refreshSeconds != _settings.refreshSeconds ||
+        next.intervalMinutes != _settings.intervalMinutes;
     setState(() {
       _settings = next;
-      if (intervalChanged) {
-        _secondsRemaining = next.intervalMinutes * 60;
+      if (refreshChanged) {
+        _secondsRemaining = next.refreshSeconds;
       }
     });
     widget.onSettingsChanged(next);
     await next.save();
 
-    if (intervalChanged) {
+    if (refreshChanged) {
       _startCountdownTicker();
       unawaited(BackgroundService.schedulePeriodicFetch(next.intervalMinutes));
     }

@@ -127,7 +127,7 @@ class LydollarService {
 
     final now = DateTime.now().toUtc();
     final shouldFetchSecondary = _lastSecondarySyncUtc == null ||
-        now.difference(_lastSecondarySyncUtc!) >= const Duration(minutes: 5);
+        now.difference(_lastSecondarySyncUtc!) >= const Duration(minutes: 3);
     if (shouldFetchSecondary) {
       _lastSecondarySyncUtc = now;
       final sec = await _fetchSecondarySources();
