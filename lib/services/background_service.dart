@@ -36,11 +36,7 @@ Future<int> evaluateAndNotifyAlerts({
     final walletSummary = WalletCalculator.calculate(txs, latest.sellBestPrice);
     final libyaSummaries = await db.getAllLydollarAssetSummaries();
     final libyaRates = <String, double>{
-      for (final s in libyaSummaries)
-        if (s.assetKey == 'usd_cash' ||
-            s.assetKey == 'usd_check' ||
-            s.assetKey == 'check_premium')
-          s.assetKey: s.latestPrice,
+      for (final s in libyaSummaries) s.assetKey: s.latestPrice,
     };
 
     final matches = AlertEngine.evaluate(

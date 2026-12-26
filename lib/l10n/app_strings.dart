@@ -497,4 +497,26 @@ class AppStrings {
   String get emptyCompareHint => isArabic
       ? 'اضغط تخصيص لإضافة أسعار للمقارنة'
       : 'Tap Customize to add prices to compare';
+  String get customCompareChartTitle =>
+      isArabic ? 'شارت المقارنة المخصّص' : 'Custom Comparison Chart';
+  String get scalePriceMode => isArabic ? 'السعر' : 'Price';
+  String get scalePercentMode => isArabic ? 'التغيّر %' : '% Change';
+  String get selectChartPricesTitle =>
+      isArabic ? 'اختر أسعار الشارت' : 'Choose Chart Series';
+  String get selectChartPricesHint => isArabic
+      ? 'اختر حتى 6 أسعار للمقارنة على نفس الرسم البياني'
+      : 'Pick up to 6 prices to plot together';
+  String get noChartDataYet => isArabic
+      ? 'لا توجد نقاط تاريخية كافية لهذه الفترة'
+      : 'Not enough historical points for this timeframe';
+  String get alertCatProximity =>
+      isArabic ? 'اقتراب سعرين' : 'Pair Proximity';
+  String get alertFirstPrice => isArabic ? 'السعر الأول' : 'First Price';
+  String get alertSecondPrice => isArabic ? 'السعر الثاني' : 'Second Price';
+  String get alertCondCloserThan =>
+      isArabic ? 'اقتربا لمسافة ≤' : 'Closer than ≤';
+  String get alertCondFurtherThan =>
+      isArabic ? 'ابتعدا لمسافة ≥' : 'Further than ≥';
+  String get alertSamePriceError =>
+      isArabic ? 'اختر سعرين مختلفين' : 'Pick two different prices';
 }

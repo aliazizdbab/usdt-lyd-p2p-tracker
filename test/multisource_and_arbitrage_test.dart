@@ -7,6 +7,7 @@ import 'package:usdt_lyd_tracker/services/alert_engine.dart';
 import 'package:usdt_lyd_tracker/services/lydollar_service.dart';
 import 'package:usdt_lyd_tracker/services/planner_calculator.dart';
 import 'package:usdt_lyd_tracker/services/wallet_calculator.dart';
+import 'package:usdt_lyd_tracker/widgets/custom_compare_chart_card.dart';
 
 void main() {
   group('Multi-source parsers', () {
@@ -220,6 +221,75 @@ void main() {
       );
       expect(matches, isEmpty);
     });
+
+    test('evaluates pairProximity in LYD and percent, skips identical keys, round-trips JSON', () {
+      final rules = [
+        AlertRule(
+          id: 10,
+          category: AlertCategory.pairProximity,
+          metric: AlertMetric.buyBest,
+          condition: AlertCondition.below,
+          threshold: 0.05,
+          isPercent: false,
+          sourceKey: 'usd_cash',
+          targetKey: 'usd_check',
+          createdUtc: now,
+        ),
+        AlertRule(
+          id: 11,
+          category: AlertCategory.pairProximity,
+          metric: AlertMetric.buyBest,
+          condition: AlertCondition.below,
+          threshold: 1.0,
+          isPercent: true,
+          sourceKey: 'usd_cash',
+          targetKey: 'usd_check',
+          createdUtc: now,
+        ),
+        AlertRule(
+          id: 12,
+          category: AlertCategory.pairProximity,
+          metric: AlertMetric.buyBest,
+          condition: AlertCondition.above,
+          threshold: 0.40,
+          isPercent: false,
+          sourceKey: 'usd_cash',
+          targetKey: 'p2p_buy',
+          createdUtc: now,
+        ),
+        AlertRule(
+          id: 13,
+          category: AlertCategory.pairProximity,
+          metric: AlertMetric.buyBest,
+          condition: AlertCondition.below,
+          threshold: 1.0,
+          sourceKey: 'usd_cash',
+          targetKey: 'usd_cash',
+          createdUtc: now,
+        ),
+      ];
+
+      final matches = AlertEngine.evaluate(
+        rules: rules,
+        latest: snap,
+        recentHistory: [snap],
+        walletSummary: wallet,
+        settings: settings,
+        isArabic: true,
+        libyaRates: const {'usd_cash': 11.24, 'usd_check': 11.28},
+        nowUtc: now,
+      );
+
+      expect(matches.map((m) => m.updatedRule.id).toList(), [10, 11, 12]);
+      expect(matches[0].event.triggeredValue, closeTo(0.04, 0.001));
+      expect(matches[1].event.triggeredValue, closeTo((0.04 / 11.24) * 100, 0.01));
+      expect(matches[2].event.triggeredValue, closeTo(0.51, 0.001));
+
+      final restored = AlertRule.fromMap(rules[0].toMap());
+      expect(restored.category, AlertCategory.pairProximity);
+      expect(restored.sourceKey, 'usd_cash');
+      expect(restored.targetKey, 'usd_check');
+    });
   });
 
   group('PlannerCalculator arbitrage', () {
@@ -252,6 +322,28 @@ void main() {
       final json = custom.toBackupJson();
       final restored = const AppSettings().mergeFromBackupJson(json);
       expect(restored.pinnedCompareKeys, ['p2p_buy', 'p2p_sell']);
+    });
+
+    test('compareChartKeys defaults and normalizeToPercent works accurately', () {
+      const s = AppSettings();
+      expect(
+        s.compareChartKeys,
+        ['p2p_buy', 'p2p_sell', 'usd_cash', 'usd_check'],
+      );
+      final custom = s.copyWith(compareChartKeys: ['usd_cash', 'gold_18_scrap']);
+      final restored =
+          const AppSettings().mergeFromBackupJson(custom.toBackupJson());
+      expect(restored.compareChartKeys, ['usd_cash', 'gold_18_scrap']);
+
+      final norm = CustomCompareChartCard.normalizeToPercent(const [
+        (x: 1, y: 10.0),
+        (x: 2, y: 11.0),
+        (x: 3, y: 9.5),
+      ]);
+      expect(norm.length, 3);
+      expect(norm[0].y, closeTo(0.0, 0.001));
+      expect(norm[1].y, closeTo(10.0, 0.001));
+      expect(norm[2].y, closeTo(-5.0, 0.001));
     });
   });
 }

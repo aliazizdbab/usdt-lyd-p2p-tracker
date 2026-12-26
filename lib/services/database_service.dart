@@ -32,7 +32,7 @@ class DatabaseService {
 
     _db = await openDatabase(
       fullPath,
-      version: 6,
+      version: 7,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE $_tableName (
@@ -77,6 +77,18 @@ class DatabaseService {
             );
           } catch (_) {}
         }
+        if (oldVersion < 7) {
+          try {
+            await db.execute(
+              "ALTER TABLE $_alertRulesTable ADD COLUMN source_key TEXT NOT NULL DEFAULT ''",
+            );
+          } catch (_) {}
+          try {
+            await db.execute(
+              "ALTER TABLE $_alertRulesTable ADD COLUMN target_key TEXT NOT NULL DEFAULT ''",
+            );
+          } catch (_) {}
+        }
       },
     );
     return _db!;
@@ -116,6 +128,8 @@ class DatabaseService {
         cooldown_minutes INTEGER NOT NULL DEFAULT 30,
         last_triggered_utc TEXT,
         note TEXT NOT NULL DEFAULT '',
+        source_key TEXT NOT NULL DEFAULT '',
+        target_key TEXT NOT NULL DEFAULT '',
         created_utc TEXT NOT NULL
       )
     ''');

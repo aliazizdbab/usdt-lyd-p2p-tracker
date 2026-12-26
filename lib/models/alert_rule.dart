@@ -1,6 +1,6 @@
 import 'price_snapshot.dart';
 
-enum AlertCategory { priceTarget, volatility, spread, walletPnl }
+enum AlertCategory { priceTarget, volatility, spread, walletPnl, pairProximity }
 
 enum AlertMetric {
   buyBest,
@@ -37,6 +37,8 @@ class AlertRule {
     this.cooldownMinutes = 30,
     this.lastTriggeredUtc,
     this.note = '',
+    this.sourceKey = '',
+    this.targetKey = '',
     required this.createdUtc,
   });
 
@@ -52,6 +54,8 @@ class AlertRule {
   final int cooldownMinutes;
   final DateTime? lastTriggeredUtc;
   final String note;
+  final String sourceKey;
+  final String targetKey;
   final DateTime createdUtc;
 
   AlertRule copyWith({
@@ -68,6 +72,8 @@ class AlertRule {
     DateTime? lastTriggeredUtc,
     bool clearLastTriggered = false,
     String? note,
+    String? sourceKey,
+    String? targetKey,
     DateTime? createdUtc,
   }) =>
       AlertRule(
@@ -85,6 +91,8 @@ class AlertRule {
             ? null
             : (lastTriggeredUtc ?? this.lastTriggeredUtc),
         note: note ?? this.note,
+        sourceKey: sourceKey ?? this.sourceKey,
+        targetKey: targetKey ?? this.targetKey,
         createdUtc: createdUtc ?? this.createdUtc,
       );
 
@@ -101,6 +109,8 @@ class AlertRule {
         'cooldown_minutes': cooldownMinutes,
         'last_triggered_utc': lastTriggeredUtc?.toIso8601String(),
         'note': note,
+        'source_key': sourceKey,
+        'target_key': targetKey,
         'created_utc': createdUtc.toIso8601String(),
       };
 
@@ -116,6 +126,8 @@ class AlertRule {
         'cooldown_minutes': cooldownMinutes,
         'last_triggered_utc': lastTriggeredUtc?.toIso8601String(),
         'note': note,
+        'source_key': sourceKey,
+        'target_key': targetKey,
         'created_utc': createdUtc.toIso8601String(),
       };
 
@@ -158,6 +170,8 @@ class AlertRule {
       lastTriggeredUtc:
           rawLast != null ? DateTime.tryParse(rawLast)?.toUtc() : null,
       note: (map['note'] as String?) ?? '',
+      sourceKey: (map['source_key'] as String?) ?? '',
+      targetKey: (map['target_key'] as String?) ?? '',
       createdUtc:
           DateTime.tryParse(rawCreated)?.toUtc() ?? DateTime.now().toUtc(),
     );

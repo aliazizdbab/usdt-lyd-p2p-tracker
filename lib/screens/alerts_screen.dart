@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../l10n/app_strings.dart';
 import '../models/alert_rule.dart';
 import '../models/app_settings.dart';
+import '../models/lydollar_models.dart';
 import '../models/price_snapshot.dart';
+import '../services/alert_engine.dart';
 import '../services/database_service.dart';
 import '../services/live_monitor_bridge.dart';
 import '../services/notification_service.dart';
@@ -33,6 +35,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
   List<AlertRule> _rules = const [];
   List<AlertEvent> _events = const [];
   Map<String, double> _libyaRates = const {};
+  List<LydollarAssetSummary> _libyaSummaries = const [];
   int _subTab = 0; // 0 = rules, 1 = history
   bool _loading = true;
 
@@ -50,17 +53,14 @@ class _AlertsScreenState extends State<AlertsScreen> {
       _db.getAllLydollarAssetSummaries(),
     ]);
     if (!mounted) return;
-    final summaries = results[2] as List<dynamic>;
-    final rateMap = <String, double>{};
-    for (final item in summaries) {
-      final key = item.assetKey as String;
-      if (key == 'usd_cash' || key == 'usd_check' || key == 'check_premium') {
-        rateMap[key] = item.latestPrice as double;
-      }
-    }
+    final summaries = results[2] as List<LydollarAssetSummary>;
+    final rateMap = <String, double>{
+      for (final item in summaries) item.assetKey: item.latestPrice,
+    };
     setState(() {
       _rules = results[0] as List<AlertRule>;
       _events = results[1] as List<AlertEvent>;
+      _libyaSummaries = summaries;
       _libyaRates = rateMap;
       _loading = false;
     });
@@ -114,6 +114,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
           existing: existing,
           latest: widget.latestSnapshot,
           libyaRates: _libyaRates,
+          libyaSummaries: _libyaSummaries,
         ),
       ),
     );
@@ -172,6 +173,15 @@ class _AlertsScreenState extends State<AlertsScreen> {
   }
 
   String _describeRule(AlertRule r, AppStrings s) {
+    if (r.category == AlertCategory.pairProximity) {
+      final labelA = AlertEngine.anyPriceLabel(r.sourceKey, s.isArabic);
+      final labelB = AlertEngine.anyPriceLabel(r.targetKey, s.isArabic);
+      final cond = r.condition == AlertCondition.above
+          ? s.alertCondFurtherThan
+          : s.alertCondCloserThan;
+      final unit = r.isPercent ? '%' : ' ${s.lyd}';
+      return '$labelA ↔ $labelB • $cond ${r.threshold.toStringAsFixed(2)}$unit';
+    }
     final metricStr = switch (r.metric) {
       AlertMetric.buyBest => '${s.txBuy} (${s.bestLabel})',
       AlertMetric.buyAvg => '${s.txBuy} (${s.avg5})',
@@ -217,6 +227,8 @@ class _AlertsScreenState extends State<AlertsScreen> {
         return AppColors.binanceGold;
       case AlertCategory.walletPnl:
         return AppColors.sellRed;
+      case AlertCategory.pairProximity:
+        return const Color(0xFFA855F7);
     }
   }
 
@@ -230,6 +242,8 @@ class _AlertsScreenState extends State<AlertsScreen> {
         return Icons.compare_arrows_rounded;
       case AlertCategory.walletPnl:
         return Icons.account_balance_wallet_rounded;
+      case AlertCategory.pairProximity:
+        return Icons.join_inner_rounded;
     }
   }
 
@@ -714,12 +728,14 @@ class _AddEditAlertSheet extends StatefulWidget {
     required this.existing,
     required this.latest,
     this.libyaRates = const {},
+    this.libyaSummaries = const [],
   });
 
   final AppStrings strings;
   final AlertRule? existing;
   final PriceSnapshot? latest;
   final Map<String, double> libyaRates;
+  final List<LydollarAssetSummary> libyaSummaries;
 
   @override
   State<_AddEditAlertSheet> createState() => _AddEditAlertSheetState();
@@ -733,6 +749,8 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
   late int _windowMinutes;
   late AlertRepeatMode _repeatMode;
   late int _cooldownMinutes;
+  late String _sourceKey;
+  late String _targetKey;
   late final TextEditingController _thresholdCtrl;
   late final TextEditingController _noteCtrl;
   String? _error;
@@ -748,6 +766,10 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
     _windowMinutes = ex?.windowMinutes ?? 60;
     _repeatMode = ex?.repeatMode ?? AlertRepeatMode.once;
     _cooldownMinutes = ex?.cooldownMinutes ?? 30;
+    _sourceKey =
+        (ex?.sourceKey.isNotEmpty ?? false) ? ex!.sourceKey : 'usd_cash';
+    _targetKey =
+        (ex?.targetKey.isNotEmpty ?? false) ? ex!.targetKey : 'usd_check';
     _thresholdCtrl = TextEditingController(
       text: ex != null
           ? ex.threshold.toString()
@@ -786,12 +808,21 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
           _metric = AlertMetric.walletTotalLyd;
           _condition = AlertCondition.above;
           _isPercent = false;
+        case AlertCategory.pairProximity:
+          _condition = AlertCondition.below;
+          _isPercent = false;
+          _thresholdCtrl.text = '0.05';
       }
+      _error = null;
     });
   }
 
   void _submit() {
     final s = widget.strings;
+    if (_category == AlertCategory.pairProximity && _sourceKey == _targetKey) {
+      setState(() => _error = s.alertSamePriceError);
+      return;
+    }
     final val =
         double.tryParse(_thresholdCtrl.text.trim().replaceAll(',', '.'));
     if (val == null || (_category != AlertCategory.walletPnl && val <= 0)) {
@@ -835,6 +866,8 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
       cooldownMinutes: _cooldownMinutes,
       lastTriggeredUtc: widget.existing?.lastTriggeredUtc,
       note: _noteCtrl.text.trim(),
+      sourceKey: _category == AlertCategory.pairProximity ? _sourceKey : '',
+      targetKey: _category == AlertCategory.pairProximity ? _targetKey : '',
       createdUtc: widget.existing?.createdUtc ?? DateTime.now().toUtc(),
     );
     Navigator.pop(context, rule);
@@ -848,8 +881,36 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
             _metric == AlertMetric.p2pVsCashSpread);
     final showUnitToggle = _category != AlertCategory.priceTarget && !isLibyaSpread;
     final isVol = _category == AlertCategory.volatility;
+    final isProximity = _category == AlertCategory.pairProximity;
     final isPriceOrVol =
         _category == AlertCategory.priceTarget || _category == AlertCategory.volatility;
+    final pairItems = _buildPairDropdownItems(s);
+    if (!pairItems.any((e) => e.value == _sourceKey) && pairItems.isNotEmpty) {
+      _sourceKey = pairItems.first.value!;
+    }
+    if (!pairItems.any((e) => e.value == _targetKey) && pairItems.length > 1) {
+      _targetKey = pairItems[1].value!;
+    }
+    String? liveDistanceHint;
+    if (isProximity && widget.latest != null) {
+      final a = AlertEngine.resolveAnyPrice(
+        _sourceKey,
+        widget.latest!,
+        widget.libyaRates,
+      );
+      final b = AlertEngine.resolveAnyPrice(
+        _targetKey,
+        widget.latest!,
+        widget.libyaRates,
+      );
+      if (a != null && b != null && a > 0 && b > 0) {
+        final d = (a - b).abs();
+        final pct = (d / (a < b ? a : b)) * 100.0;
+        liveDistanceHint = s.isArabic
+            ? 'المسافة الحالية: ${d.toStringAsFixed(2)} د.ل (${pct.toStringAsFixed(2)}%)'
+            : 'Current distance: ${d.toStringAsFixed(2)} LYD (${pct.toStringAsFixed(2)}%)';
+      }
+    }
     double? liveHint;
     if (_metric == AlertMetric.usdCash) {
       liveHint = widget.libyaRates['usd_cash'];
@@ -905,11 +966,60 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
                   _catChip(AlertCategory.volatility, s.alertCatVolatility),
                   _catChip(AlertCategory.spread, s.alertCatSpread),
                   _catChip(AlertCategory.walletPnl, s.alertCatWallet),
+                  _catChip(AlertCategory.pairProximity, s.alertCatProximity),
                 ],
               ),
               const SizedBox(height: 12),
 
-              if (isPriceOrVol) ...[
+              if (isProximity) ...[
+                DropdownButtonFormField<String>(
+                  initialValue: _sourceKey,
+                  isExpanded: true,
+                  dropdownColor: AppColors.surfaceElevated,
+                  decoration: InputDecoration(
+                    labelText: s.alertFirstPrice,
+                    filled: true,
+                    fillColor: AppColors.surfaceElevated,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  items: pairItems,
+                  onChanged: (v) {
+                    if (v != null) setState(() => _sourceKey = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: _targetKey,
+                  isExpanded: true,
+                  dropdownColor: AppColors.surfaceElevated,
+                  decoration: InputDecoration(
+                    labelText: s.alertSecondPrice,
+                    filled: true,
+                    fillColor: AppColors.surfaceElevated,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  items: pairItems,
+                  onChanged: (v) {
+                    if (v != null) setState(() => _targetKey = v);
+                  },
+                ),
+                if (liveDistanceHint != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    liveDistanceHint,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.binanceGold,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+              ] else if (isPriceOrVol) ...[
                 Text(
                   s.alertMetric,
                   style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
@@ -987,10 +1097,21 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
                         _condChip(AlertCondition.moveUp, s.alertCondMoveUp),
                         _condChip(AlertCondition.moveDown, s.alertCondMoveDown),
                       ]
-                    : [
-                        _condChip(AlertCondition.below, s.alertCondBelow),
-                        _condChip(AlertCondition.above, s.alertCondAbove),
-                      ],
+                    : isProximity
+                        ? [
+                            _condChip(
+                              AlertCondition.below,
+                              s.alertCondCloserThan,
+                            ),
+                            _condChip(
+                              AlertCondition.above,
+                              s.alertCondFurtherThan,
+                            ),
+                          ]
+                        : [
+                            _condChip(AlertCondition.below, s.alertCondBelow),
+                            _condChip(AlertCondition.above, s.alertCondAbove),
+                          ],
               ),
               const SizedBox(height: 12),
 
@@ -1031,11 +1152,13 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
                       ),
                       decoration: InputDecoration(
                         labelText: s.alertThreshold,
-                        helperText: liveHint != null
-                            ? (s.isArabic
-                                ? 'السعر الحالي: ${liveHint.toStringAsFixed(2)} د.ل'
-                                : 'Current: ${liveHint.toStringAsFixed(2)} LYD')
-                            : null,
+                        helperText: isProximity
+                            ? liveDistanceHint
+                            : (liveHint != null
+                                ? (s.isArabic
+                                    ? 'السعر الحالي: ${liveHint.toStringAsFixed(2)} د.ل'
+                                    : 'Current: ${liveHint.toStringAsFixed(2)} LYD')
+                                : null),
                         filled: true,
                         fillColor: AppColors.surfaceElevated,
                         border: OutlineInputBorder(
@@ -1141,6 +1264,53 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
         ),
       ),
     );
+  }
+
+  List<DropdownMenuItem<String>> _buildPairDropdownItems(AppStrings s) {
+    final seen = <String>{};
+    final items = <DropdownMenuItem<String>>[];
+    void addItem(String key, String label, double? liveVal) {
+      if (seen.contains(key)) return;
+      seen.add(key);
+      final valStr = liveVal != null && liveVal > 0
+          ? ' (${liveVal.toStringAsFixed(liveVal >= 100 ? 0 : 2)})'
+          : '';
+      items.add(
+        DropdownMenuItem<String>(
+          value: key,
+          child: Text(
+            '$label$valStr',
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 13),
+          ),
+        ),
+      );
+    }
+
+    const p2pKeys = [
+      'p2p_buy',
+      'p2p_sell',
+      'p2p_buy_avg',
+      'p2p_sell_avg',
+    ];
+    for (final k in p2pKeys) {
+      final v = widget.latest != null
+          ? AlertEngine.resolveAnyPrice(k, widget.latest!, widget.libyaRates)
+          : null;
+      addItem(k, AlertEngine.anyPriceLabel(k, s.isArabic), v);
+    }
+    for (final item in widget.libyaSummaries) {
+      addItem(
+        item.assetKey,
+        item.labelFor(isArabic: s.isArabic),
+        item.latestPrice,
+      );
+    }
+    // Ensure default keys exist even before first Libya sync
+    addItem('usd_cash', AlertEngine.anyPriceLabel('usd_cash', s.isArabic), widget.libyaRates['usd_cash']);
+    addItem('usd_check', AlertEngine.anyPriceLabel('usd_check', s.isArabic), widget.libyaRates['usd_check']);
+    addItem('cbl_sell', AlertEngine.anyPriceLabel('cbl_sell', s.isArabic), widget.libyaRates['cbl_sell']);
+    return items;
   }
 
   Widget _catChip(AlertCategory c, String label) {

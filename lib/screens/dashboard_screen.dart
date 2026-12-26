@@ -20,6 +20,7 @@ import '../services/market_data_service.dart';
 import '../services/update_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/custom_compare_card.dart';
+import '../widgets/custom_compare_chart_card.dart';
 import '../widgets/history_table.dart';
 import '../widgets/price_chart_card.dart';
 import '../widgets/settings_sheet.dart';
@@ -77,6 +78,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   List<LydollarNewsItem> _lydollarNews = const [];
   int _totalCount = 0;
   int _activeAlertsCount = 0;
+  int _dbDataVersion = 0;
   bool _syncingLydollar = false;
 
   TimeframeFilter _buyTimeframe = TimeframeFilter.h24;
@@ -251,6 +253,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       _activeAlertsCount = results[7] as int;
       _lydollarSummaries = results[8] as List<LydollarAssetSummary>;
       _lydollarNews = results[9] as List<LydollarNewsItem>;
+      _dbDataVersion += 1;
     });
   }
 
@@ -669,6 +672,19 @@ class _DashboardScreenState extends State<DashboardScreen>
             onKeysChanged: (nextKeys) {
               unawaited(
                 _applySettings(_settings.copyWith(pinnedCompareKeys: nextKeys)),
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+          CustomCompareChartCard(
+            strings: s,
+            latestP2p: _latest,
+            libyaSummaries: _lydollarSummaries,
+            selectedKeys: _settings.compareChartKeys,
+            dataVersion: _dbDataVersion,
+            onKeysChanged: (nextKeys) {
+              unawaited(
+                _applySettings(_settings.copyWith(compareChartKeys: nextKeys)),
               );
             },
           ),
