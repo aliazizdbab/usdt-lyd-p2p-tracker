@@ -6,6 +6,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/app_settings.dart';
+import '../models/lydollar_models.dart';
 import '../models/price_snapshot.dart';
 import '../models/wallet_transaction.dart';
 import '../services/background_service.dart';
@@ -13,6 +14,7 @@ import '../services/binance_p2p_service.dart';
 import '../services/cloud_history_service.dart';
 import '../services/database_service.dart';
 import '../services/google_drive_backup_service.dart';
+import '../services/lydollar_service.dart';
 import '../services/market_data_service.dart';
 import '../services/update_service.dart';
 import '../theme/app_theme.dart';
@@ -22,7 +24,9 @@ import '../widgets/settings_sheet.dart';
 import '../widgets/summary_cards.dart';
 import '../widgets/tradingview_chart_card.dart';
 import 'alerts_screen.dart';
+import 'analysis_screen.dart';
 import 'backup_reports_screen.dart';
+import 'libya_prices_screen.dart';
 import 'planner_screen.dart';
 import 'tradingview_fullscreen_screen.dart';
 import 'wallet_screen.dart';
@@ -47,6 +51,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   final CloudHistoryService _cloudService = CloudHistoryService();
   final UpdateService _updateService = UpdateService();
   final GoogleDriveBackupService _driveService = GoogleDriveBackupService();
+  final LydollarService _lydollarService = LydollarService();
   final DatabaseService _db = DatabaseService.instance;
 
   late AppSettings _settings;
@@ -64,8 +69,11 @@ class _DashboardScreenState extends State<DashboardScreen>
   List<PriceSnapshot> _tvHistory = const [];
   List<PriceSnapshot> _recent = const [];
   List<WalletTransaction> _transactions = const [];
+  List<LydollarAssetSummary> _lydollarSummaries = const [];
+  List<LydollarNewsItem> _lydollarNews = const [];
   int _totalCount = 0;
   int _activeAlertsCount = 0;
+  bool _syncingLydollar = false;
 
   TimeframeFilter _buyTimeframe = TimeframeFilter.h24;
   TimeframeFilter _sellTimeframe = TimeframeFilter.h24;
@@ -116,8 +124,9 @@ class _DashboardScreenState extends State<DashboardScreen>
 
     _startCountdownTicker();
 
-    // Immediately sync BOTH 24/7 cloud history AND live Binance P2P on startup.
+    // Immediately sync BOTH 24/7 cloud history, live Binance P2P, and @lydollar.
     unawaited(_syncAll(includeCloudHistory: true));
+    unawaited(_syncLydollar());
 
     if (_settings.autoCheckUpdates) {
       unawaited(_checkForUpdates(silent: true));
@@ -156,6 +165,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     _cloudService.dispose();
     _updateService.dispose();
     _driveService.dispose();
+    _lydollarService.dispose();
     super.dispose();
   }
 
@@ -187,6 +197,8 @@ class _DashboardScreenState extends State<DashboardScreen>
       _db.getCount(),
       _db.getTransactions(),
       _db.getActiveAlertRuleCount(),
+      _db.getAllLydollarAssetSummaries(),
+      _db.getLydollarNews(limit: 40),
     ]);
 
     if (!mounted) return;
@@ -199,7 +211,86 @@ class _DashboardScreenState extends State<DashboardScreen>
       _totalCount = results[5] as int;
       _transactions = results[6] as List<WalletTransaction>;
       _activeAlertsCount = results[7] as int;
+      _lydollarSummaries = results[8] as List<LydollarAssetSummary>;
+      _lydollarNews = results[9] as List<LydollarNewsItem>;
     });
+  }
+
+  Future<void> _syncLydollar() async {
+    if (_syncingLydollar) return;
+    if (mounted) setState(() => _syncingLydollar = true);
+    try {
+      await _lydollarService.syncRecent(
+        githubRepo: _settings.githubRepo,
+        pages: 5,
+      );
+      await _reloadFromDb();
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _syncingLydollar = false);
+    }
+  }
+
+  Future<int> _loadOlderLydollar() async {
+    final oldestId = await _db.getOldestLydollarMsgId();
+    if (oldestId == null) {
+      final res = await _lydollarService.syncRecent(
+        githubRepo: _settings.githubRepo,
+        pages: 5,
+      );
+      await _reloadFromDb();
+      return res.ratesSaved;
+    }
+    final res = await _lydollarService.loadOlderHistory(
+      beforeMsgId: oldestId,
+      pages: 5,
+    );
+    await _reloadFromDb();
+    return res.ratesSaved;
+  }
+
+  Future<void> _openBackupReports() async {
+    final s = AppStrings(isArabic: _settings.isArabic);
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Directionality(
+          textDirection: _settings.isArabic ? TextDirection.rtl : TextDirection.ltr,
+          child: Scaffold(
+            backgroundColor: AppColors.background,
+            appBar: AppBar(
+              title: Text(
+                s.backupCloudTooltip,
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+            ),
+            body: BackupReportsScreen(
+              strings: s,
+              settings: _settings,
+              driveService: _driveService,
+              googleUser: _googleUser,
+              lastBackupUtc: _lastBackupUtc,
+              transactions: _transactions,
+              totalSnapshots: _totalCount,
+              liveSellPrice: _latest?.sellBestPrice ?? 0.0,
+              onSettingsChanged: _applySettings,
+              onGoogleUserChanged: (acc) {
+                setState(() => _googleUser = acc);
+                if (acc != null) _scheduleAutoDriveBackup();
+              },
+              onBackupTimestampChanged: (ts) {
+                setState(() => _lastBackupUtc = ts);
+              },
+              onDataReloadRequired: _reloadFromDb,
+              onSyncFullCloudArchive: () => _syncAll(
+                includeCloudHistory: true,
+                forceFullCloudResync: true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await _reloadFromDb();
   }
 
   void _scheduleAutoDriveBackup() {
@@ -675,6 +766,18 @@ class _DashboardScreenState extends State<DashboardScreen>
         ),
         actions: [
           IconButton(
+            tooltip: s.backupCloudTooltip,
+            onPressed: _openBackupReports,
+            icon: Icon(
+              _googleUser != null
+                  ? Icons.cloud_done_rounded
+                  : Icons.cloud_sync_rounded,
+              color: _googleUser != null
+                  ? AppColors.buyGreen
+                  : AppColors.textPrimary,
+            ),
+          ),
+          IconButton(
             tooltip: s.alertsTitle,
             onPressed: () async {
               await Navigator.of(context).push(
@@ -768,6 +871,26 @@ class _DashboardScreenState extends State<DashboardScreen>
               index: _selectedTab,
               children: [
                 marketBody,
+                LibyaPricesScreen(
+                  strings: s,
+                  summaries: _lydollarSummaries,
+                  isSyncing: _syncingLydollar,
+                  onRefresh: _syncLydollar,
+                  onLoadOlder: _loadOlderLydollar,
+                ),
+                AnalysisScreen(
+                  strings: s,
+                  summaries: _lydollarSummaries,
+                  news: _lydollarNews,
+                  liveUsdtBuy: _latest?.buyBestPrice ?? 0.0,
+                  liveUsdtSell: _latest?.sellBestPrice ?? 0.0,
+                  onRefresh: () async {
+                    await Future.wait([
+                      _syncAll(includeCloudHistory: true),
+                      _syncLydollar(),
+                    ]);
+                  },
+                ),
                 WalletScreen(
                   strings: s,
                   transactions: _transactions,
@@ -787,29 +910,6 @@ class _DashboardScreenState extends State<DashboardScreen>
                     _scheduleAutoDriveBackup();
                   },
                 ),
-                BackupReportsScreen(
-                  strings: s,
-                  settings: _settings,
-                  driveService: _driveService,
-                  googleUser: _googleUser,
-                  lastBackupUtc: _lastBackupUtc,
-                  transactions: _transactions,
-                  totalSnapshots: _totalCount,
-                  liveSellPrice: _latest?.sellBestPrice ?? 0.0,
-                  onSettingsChanged: _applySettings,
-                  onGoogleUserChanged: (acc) {
-                    setState(() => _googleUser = acc);
-                    if (acc != null) _scheduleAutoDriveBackup();
-                  },
-                  onBackupTimestampChanged: (ts) {
-                    setState(() => _lastBackupUtc = ts);
-                  },
-                  onDataReloadRequired: _reloadFromDb,
-                  onSyncFullCloudArchive: () => _syncAll(
-                    includeCloudHistory: true,
-                    forceFullCloudResync: true,
-                  ),
-                ),
               ],
             ),
       bottomNavigationBar: NavigationBar(
@@ -826,7 +926,23 @@ class _DashboardScreenState extends State<DashboardScreen>
               Icons.candlestick_chart_rounded,
               color: AppColors.binanceGold,
             ),
-            label: s.tabMarket,
+            label: s.tabP2P,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.currency_exchange_outlined),
+            selectedIcon: const Icon(
+              Icons.currency_exchange_rounded,
+              color: AppColors.binanceGold,
+            ),
+            label: s.tabPrices,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.insights_outlined),
+            selectedIcon: const Icon(
+              Icons.insights_rounded,
+              color: AppColors.binanceGold,
+            ),
+            label: s.tabAnalysis,
           ),
           NavigationDestination(
             icon: const Icon(Icons.account_balance_wallet_outlined),
@@ -843,14 +959,6 @@ class _DashboardScreenState extends State<DashboardScreen>
               color: AppColors.binanceGold,
             ),
             label: s.tabPlanner,
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.cloud_sync_outlined),
-            selectedIcon: const Icon(
-              Icons.cloud_sync_rounded,
-              color: AppColors.binanceGold,
-            ),
-            label: s.tabReportsShort,
           ),
         ],
       ),

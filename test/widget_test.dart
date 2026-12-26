@@ -10,6 +10,7 @@ import 'package:usdt_lyd_tracker/models/wallet_transaction.dart';
 import 'package:usdt_lyd_tracker/services/alert_engine.dart';
 import 'package:usdt_lyd_tracker/services/cloud_history_service.dart';
 import 'package:usdt_lyd_tracker/services/database_service.dart';
+import 'package:usdt_lyd_tracker/services/lydollar_service.dart';
 import 'package:usdt_lyd_tracker/services/market_data_service.dart';
 import 'package:usdt_lyd_tracker/services/planner_calculator.dart';
 import 'package:usdt_lyd_tracker/services/wallet_calculator.dart';
@@ -388,5 +389,61 @@ void main() {
     );
     expect(sim.selected.holdingsPnlLyd, closeTo(100.0, 0.01));
     expect(sim.table.length, 6);
+  });
+
+  test('LydollarService parses @lydollar prices and news while skipping timestamps', () {
+    const sampleHtml = '''
+      <div data-post="lydollar/22040">
+        <div class="tgme_widget_message_text">
+          🟢(اليوم الخميس)2026/12/24{اخر تحديث}<br/>
+          ⏰17:25<br/>
+          💵الدولار=11.22دينار🔺🔥<br/>
+          💶اليورو=12.00دينار🔻🔥<br/>
+          💷الباوند=14.15دينار🔥<br/>
+          💎كسر الذهب عيار21=1145دينار🔥<br/>
+          🪙فضة نادر تركية=15.10دينار<br/>
+          💳الصك=11.48 دينار<br/>
+          💰حوالة دولار تركيا=11.64 دينار<br/>
+          💰دينار.ليبي=0.29 دينار.تونسي<br/>
+          💎أونصة الذهب عالمياً=3,602.97🔺<br/>
+          🌐 - @lydollar
+        </div>
+        <time datetime="2026-12-24T15:37:52+00:00"></time>
+      </div>
+      <div data-post="lydollar/22041">
+        <div class="tgme_widget_message_text">
+          المصرف المركزي السعر الرسمي<br/>
+          سعر البيع: 6.5666 دينار.<br/>
+          سعر الشراء: 6.5339 دينار.
+        </div>
+        <time datetime="2026-12-24T16:00:00+00:00"></time>
+      </div>
+      <div data-post="lydollar/22042">
+        <div class="tgme_widget_message_text">
+          🚨💸ارتفاع جديد.. سعر الدولار في ليبيا اليوم<br/>
+          تفاصيل👇<br/>
+          https://almashhadlibya.com/economic-news/142794
+        </div>
+        <time datetime="2026-12-24T17:00:00+00:00"></time>
+      </div>
+    ''';
+
+    final res = LydollarService.parseTelegramHtml(sampleHtml);
+    final byKey = {for (final r in res.rates) r.assetKey: r};
+
+    expect(byKey['usd_cash']?.price, 11.22);
+    expect(byKey['eur']?.price, 12.00);
+    expect(byKey['gbp']?.price, 14.15);
+    expect(byKey['gold_21_scrap']?.price, 1145.0);
+    expect(byKey['silver_turkish']?.price, 15.10);
+    expect(byKey['usd_check']?.price, 11.48);
+    expect(byKey['usd_turkey']?.price, 11.64);
+    expect(byKey['tnd']?.price, 0.29);
+    expect(byKey['gold_oz_usd']?.price, 3602.97);
+    expect(byKey['cbl_sell']?.price, 6.5666);
+    expect(byKey['cbl_buy']?.price, 6.5339);
+
+    expect(res.news.length, 1);
+    expect(res.news.first.articleUrl, contains('almashhadlibya.com'));
   });
 }

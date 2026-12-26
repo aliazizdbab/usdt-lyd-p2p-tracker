@@ -1,0 +1,54 @@
+name: Collect @lydollar Libya Prices & News
+
+on:
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collect-lydollar-history
+  cancel-in-progress: false
+
+jobs:
+  collect-lydollar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout main (collector script)
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/collect_lydollar.py
+
+      - name: Checkout history-data branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p /tmp/history-branch
+          cd /tmp/history-branch
+          REPO_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code --heads "$REPO_URL" history-data >/dev/null 2>&1; then
+            git clone --depth 1 --branch history-data "$REPO_URL" .
+          else
+            git init -b history-data
+            git remote add origin "$REPO_URL"
+          fi
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Scrape @lydollar rates & economic news
+        run: python3 scripts/collect_lydollar.py --out /tmp/history-branch/lydollar.json --pages 5
+
+      - name: Push updated lydollar.json
+        run: |
+          cd /tmp/history-branch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add lydollar.json
+          if ! git diff --cached --quiet; then
+            git commit -m "data: update @lydollar Libya prices & news"
+            git pull --rebase origin history-data || true
+            git push -u origin history-data
+          fi

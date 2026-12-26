@@ -398,4 +398,52 @@ class AppStrings {
       isArabic ? 'جدول سيناريوهات السعر' : 'Price Scenario Matrix';
   String get printPlanBtn => isArabic ? 'طباعة PDF' : 'Print PDF';
   String get sharePlanBtn => isArabic ? 'مشاركة' : 'Share';
+
+  // @lydollar Libya Prices & Analysis tabs
+  String get tabP2P => 'P2P';
+  String get tabPrices => isArabic ? 'الأسعار' : 'Prices';
+  String get tabAnalysis => isArabic ? 'التحليل' : 'Analysis';
+  String get libyaPricesTitle =>
+      isArabic ? 'أسعار السوق الليبي (@lydollar)' : 'Libya Market Prices (@lydollar)';
+  String get catAll => isArabic ? 'الكل' : 'All';
+  String get catCurrencies => isArabic ? 'العملات' : 'Currencies';
+  String get catOfficial => isArabic ? 'الرسمي' : 'Official';
+  String get catMetals => isArabic ? 'الذهب والفضة' : 'Metals';
+  String get loadOlderHistoryBtn =>
+      isArabic ? 'تحميل أرشيف أقدم من @lydollar' : 'Load older @lydollar archive';
+  String get loadingOlderMsg =>
+      isArabic ? 'جارٍ تحميل منشورات أقدم...' : 'Loading older posts...';
+  String loadedOlderSuccess(int n) =>
+      isArabic ? 'تم تحديث $n قراءة من الأرشيف' : 'Loaded $n archived readings';
+  String get noLydollarDataYet => isArabic
+      ? 'جارٍ سحب أسعار قناة @lydollar...'
+      : 'Syncing prices from @lydollar...';
+  String get compareWithP2P =>
+      isArabic ? 'مقارنة مع USDT P2P' : 'Compare w/ USDT P2P';
+  String get openTelegramChannel =>
+      isArabic ? 'فتح قناة @lydollar' : 'Open @lydollar';
+  String get analysisTitle =>
+      isArabic ? 'التحليل والمقارنة والأخبار' : 'Analysis & News';
+  String get crossMarketTitle =>
+      isArabic ? 'مقارنة ذكية: P2P ↔ الكاش ↔ الصك ↔ الرسمي' : 'Cross-Market Comparison';
+  String get usdtVsCash =>
+      isArabic ? 'علاوة USDT على الدولار كاش' : 'USDT vs USD Cash Premium';
+  String get checkVsCash =>
+      isArabic ? 'فارق الصك عن الكاش' : 'Check vs Cash Spread';
+  String get cashVsOfficial =>
+      isArabic ? 'فارق الموازي عن الرسمي' : 'Parallel vs Official Gap';
+  String get turkeyVsCash =>
+      isArabic ? 'فارق حوالة تركيا عن الكاش' : 'Turkey Transfer vs Cash';
+  String get momentumTitle =>
+      isArabic ? 'زخم السوق والتغيّر (24س / 7أيام)' : 'Momentum (24H / 7D)';
+  String get newsFeedTitle =>
+      isArabic ? 'أخبار وتحليلات @lydollar' : '@lydollar Economic News';
+  String get readArticle => isArabic ? 'قراءة التفاصيل' : 'Read Article';
+  String get noNewsYet =>
+      isArabic ? 'لا توجد أخبار محمّلة بعد.' : 'No economic news synced yet.';
+  String get backupCloudTooltip =>
+      isArabic ? 'التقارير والنسخ الاحتياطي' : 'Reports & Backup';
+  String get pointsLabel => isArabic ? 'قراءة' : 'pts';
+  String get historyTableTitle =>
+      isArabic ? 'السجل التاريخي للقراءات' : 'Historical Readings';
 }
