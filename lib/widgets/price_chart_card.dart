@@ -142,74 +142,78 @@ class PriceChartCard extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 6,
-            runSpacing: 8,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          const SizedBox(height: 12),
+          // Evenly spaced full-width timeframe row (never clips on narrow screens)
+          Row(
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: TimeframeFilter.values.map((tf) {
-                  final selected = tf == timeframe;
-                  return Padding(
-                    padding: const EdgeInsetsDirectional.only(end: 5),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () => onTimeframeChanged(tf),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
+              for (var i = 0; i < TimeframeFilter.values.length; i++) ...[
+                Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => onTimeframeChanged(TimeframeFilter.values[i]),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: TimeframeFilter.values[i] == timeframe
+                            ? accentColor.withValues(alpha: 0.2)
+                            : AppColors.surfaceElevated,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: TimeframeFilter.values[i] == timeframe
+                              ? accentColor
+                              : AppColors.border,
                         ),
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? accentColor.withValues(alpha: 0.2)
-                              : AppColors.surfaceElevated,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: selected ? accentColor : AppColors.border,
-                          ),
-                        ),
-                        child: Text(
-                          _timeframeLabel(tf),
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: selected ? accentColor : AppColors.textSecondary,
-                          ),
+                      ),
+                      child: Text(
+                        _timeframeLabel(TimeframeFilter.values[i]),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: TimeframeFilter.values[i] == timeframe
+                              ? accentColor
+                              : AppColors.textSecondary,
                         ),
                       ),
                     ),
-                  );
-                }).toList(),
-              ),
-              Container(
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceElevated,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.border),
+                  ),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _MetricToggleBtn(
-                      label: strings.bestLabel,
-                      selected: metricMode == PriceMetricMode.best,
-                      color: accentColor,
-                      onTap: () => onMetricModeChanged(PriceMetricMode.best),
-                    ),
-                    _MetricToggleBtn(
-                      label: strings.avg5,
-                      selected: metricMode == PriceMetricMode.avg5,
-                      color: accentColor,
-                      onTap: () => onMetricModeChanged(PriceMetricMode.avg5),
-                    ),
-                  ],
-                ),
-              ),
+                if (i < TimeframeFilter.values.length - 1)
+                  const SizedBox(width: 5),
+              ],
             ],
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceElevated,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _MetricToggleBtn(
+                    label: strings.bestLabel,
+                    selected: metricMode == PriceMetricMode.best,
+                    color: accentColor,
+                    onTap: () => onMetricModeChanged(PriceMetricMode.best),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: _MetricToggleBtn(
+                    label: strings.avg5,
+                    selected: metricMode == PriceMetricMode.avg5,
+                    color: accentColor,
+                    onTap: () => onMetricModeChanged(PriceMetricMode.avg5),
+                  ),
+                ),
+              ],
+            ),
           ),
           if (hasData) ...[
             const SizedBox(height: 12),
@@ -461,15 +465,18 @@ class _MetricToggleBtn extends StatelessWidget {
       borderRadius: BorderRadius.circular(7),
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: selected ? color.withValues(alpha: 0.18) : Colors.transparent,
+          color: selected ? color.withValues(alpha: 0.2) : Colors.transparent,
           borderRadius: BorderRadius.circular(7),
         ),
         child: Text(
           label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: 11,
+            fontSize: 11.5,
             fontWeight: FontWeight.w700,
             color: selected ? color : AppColors.textSecondary,
           ),
@@ -489,27 +496,32 @@ class _StatPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
         decoration: BoxDecoration(
           color: AppColors.background.withValues(alpha: 0.65),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: AppColors.border.withValues(alpha: 0.65)),
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 11,
+                fontSize: 10,
                 color: AppColors.textMuted,
               ),
             ),
+            const SizedBox(height: 2),
             Text(
               value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w800,
                 color: AppColors.textPrimary,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
