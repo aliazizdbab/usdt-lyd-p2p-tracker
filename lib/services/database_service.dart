@@ -52,6 +52,66 @@ class DatabaseService {
     return db.insert(_tableName, snapshot.toMap());
   }
 
+  /// Inserts a live snapshot or updates the current minute's row so manual/live
+  /// refreshes always show the latest price & timestamp without creating
+  /// duplicate points in the same minute.
+  Future<void> upsertLiveSnapshot(PriceSnapshot snapshot) async {
+    final db = await database;
+    final iso = snapshot.timestampUtc.toIso8601String();
+    final key = iso.length >= 16 ? iso.substring(0, 16) : iso;
+    final existing = await db.query(
+      _tableName,
+      columns: ['id'],
+      where: 'substr(timestamp_utc, 1, 16) = ?',
+      whereArgs: [key],
+      limit: 1,
+    );
+    final map = snapshot.toMap()..remove('id');
+    if (existing.isNotEmpty) {
+      await db.update(
+        _tableName,
+        map,
+        where: 'id = ?',
+        whereArgs: [existing.first['id']],
+      );
+    } else {
+      await db.insert(_tableName, map);
+    }
+  }
+
+  /// Merges cloud historical snapshots into local SQLite while deduplicating
+  /// by UTC minute (`YYYY-MM-DDTHH:MM`) so local and cloud data never clash.
+  Future<int> mergeSnapshots(List<PriceSnapshot> snapshots) async {
+    if (snapshots.isEmpty) return 0;
+    final db = await database;
+
+    final existingRows = await db.rawQuery(
+      'SELECT substr(timestamp_utc, 1, 16) AS minute_key FROM $_tableName',
+    );
+    final existingKeys = <String>{
+      for (final r in existingRows)
+        if (r['minute_key'] is String) r['minute_key']! as String,
+    };
+
+    var inserted = 0;
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      for (final snap in snapshots) {
+        final iso = snap.timestampUtc.toIso8601String();
+        final key = iso.length >= 16 ? iso.substring(0, 16) : iso;
+        if (existingKeys.contains(key)) continue;
+        existingKeys.add(key);
+        final map = snap.toMap()..remove('id');
+        batch.insert(_tableName, map);
+        inserted++;
+      }
+      if (inserted > 0) {
+        await batch.commit(noResult: true);
+      }
+    });
+    return inserted;
+  }
+
   Future<PriceSnapshot?> getLatestSnapshot() async {
     final db = await database;
     final rows = await db.query(

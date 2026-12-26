@@ -14,11 +14,22 @@ class AppStrings {
   String get spread => isArabic ? 'الفرق (السبريد)' : 'Spread';
   String get lastUpdated => isArabic ? 'آخر تحديث' : 'Last Updated';
   String get refreshNow => isArabic ? 'تحديث الآن' : 'Refresh Now';
-  String get refreshing => isArabic ? 'جارٍ التحديث...' : 'Updating...';
-  String get liveBadge => isArabic ? 'مباشر' : 'LIVE';
+  String get refreshing => isArabic ? 'جارٍ الجلب...' : 'Syncing...';
+  String get liveBadge => isArabic ? 'تحديث تلقائي' : 'AUTO LIVE';
   String get lyd => isArabic ? 'د.ل' : 'LYD';
   String get libyaTime => isArabic ? 'توقيت ليبيا' : 'Libya Time';
   String get utcTime => isArabic ? 'UTC' : 'UTC';
+  String nextSyncIn(String mmss) =>
+      isArabic ? 'التحديث التالي خلال $mmss' : 'Next auto-sync in $mmss';
+  String get syncingCloudBanner => isArabic
+      ? 'جارٍ مزامنة الأسعار التاريخية والسعر المباشر تلقائياً...'
+      : 'Syncing historical & live prices automatically...';
+  String cloudSyncedNote(int count) => isArabic
+      ? 'تمت مزامنة $count قراءة تاريخية تلقائياً'
+      : 'Synced $count historical snapshots automatically';
+  String get singlePointHint => isArabic
+      ? 'التسجيل التلقائي يعمل 24/7 سحابياً وعلى جهازك — سيكتمل المنحنى تلقائياً مع القراءات القادمة.'
+      : '24/7 cloud & device tracking is active — the trend line builds automatically.';
 
   String get buyChartTitle =>
       isArabic ? 'أسعار الشراء (USDT/LYD)' : 'USDT/LYD Buy Prices';
@@ -35,11 +46,11 @@ class AppStrings {
   String get maxLabel => isArabic ? 'الأعلى' : 'Max';
   String get avgLabel => isArabic ? 'المتوسط' : 'Avg';
   String get noDataYet => isArabic
-      ? 'لا توجد بيانات تاريخية بعد في هذه الفترة.'
-      : 'No historical data for this timeframe yet.';
+      ? 'جارٍ جلب البيانات التاريخية...'
+      : 'Fetching historical data...';
   String get fetchFirstHint => isArabic
-      ? 'اضغط "تحديث الآن" لالتقاط أول سعر من باينانس P2P.'
-      : 'Tap "Refresh Now" to capture the first Binance P2P snapshot.';
+      ? 'يتم الجلب تلقائياً من بينانس P2P والأرشيف السحابي.'
+      : 'Syncing automatically from Binance P2P & cloud archive.';
 
   String get exportCsv => isArabic ? 'تصدير CSV' : 'Export CSV';
   String get noDataToExport =>
@@ -55,10 +66,11 @@ class AppStrings {
   String get totalRecords => isArabic ? 'إجمالي السجلات' : 'Total Records';
 
   String get settings => isArabic ? 'الإعدادات' : 'Settings';
-  String get refreshInterval => isArabic ? 'فترة التحديث التلقائي' : 'Auto-Refresh Interval';
+  String get refreshInterval =>
+      isArabic ? 'فترة التحديث التلقائي' : 'Auto-Refresh Interval';
   String get intervalNote => isArabic
-      ? 'يعمل التحديث الدقيق أثناء فتح التطبيق، ويستمر العمل في الخلفية تلقائياً كل 15 دقيقة على الأقل حسب قيود أندرويد.'
-      : 'Exact interval runs while the app is open; Android background sync runs at least every 15 minutes.';
+      ? 'يعمل التحديث الدقيق أثناء فتح التطبيق، بالإضافة إلى جامع سحابي 24/7 كل 10 دقائق ومزامنة خلفية للأندرويد.'
+      : 'Exact interval runs while open, backed by a 24/7 10-minute cloud collector plus Android background sync.';
   String minutesLabel(int m) => isArabic ? '$m د' : '${m}m';
   String get filterOutliers =>
       isArabic ? 'تصفية الإعلانات المروجة والشاذة' : 'Filter Promoted & Outlier Ads';

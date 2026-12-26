@@ -259,27 +259,52 @@ class PriceChartCard extends StatelessWidget {
                   )
                 : _buildChart(values, minV, maxV),
           ),
+          if (values.length == 1) ...[
+            const SizedBox(height: 8),
+            Text(
+              strings.singlePointHint,
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.textMuted,
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 
   Widget _buildChart(List<double> values, double minV, double maxV) {
+    final isSingle = values.length == 1;
     final spots = <FlSpot>[];
     for (var i = 0; i < values.length; i++) {
       spots.add(FlSpot(i.toDouble(), values[i]));
     }
 
     final range = (maxV - minV).abs();
-    final padding = range < 0.02 ? 0.05 : range * 0.22;
+    final padding = range < 0.02 ? 0.08 : range * 0.22;
     final chartMinY = math.max(0.0, minV - padding);
     final chartMaxY = maxV + padding;
     final xInterval = math.max(1.0, (values.length / 4).ceilToDouble());
 
     return LineChart(
       LineChartData(
+        minX: isSingle ? -0.5 : 0,
+        maxX: isSingle ? 0.5 : (values.length - 1).toDouble(),
         minY: chartMinY,
         maxY: chartMaxY,
+        extraLinesData: isSingle
+            ? ExtraLinesData(
+                horizontalLines: [
+                  HorizontalLine(
+                    y: values.first,
+                    color: accentColor.withValues(alpha: 0.55),
+                    strokeWidth: 1.5,
+                    dashArray: const [6, 4],
+                  ),
+                ],
+              )
+            : null,
         gridData: FlGridData(
           show: true,
           drawVerticalLine: false,
@@ -320,6 +345,19 @@ class PriceChartCard extends StatelessWidget {
               reservedSize: 24,
               interval: xInterval,
               getTitlesWidget: (val, meta) {
+                if (isSingle) {
+                  if (val.abs() > 0.05) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      _xLabel(snapshots.first),
+                      style: const TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 10,
+                      ),
+                    ),
+                  );
+                }
                 final idx = val.round();
                 if (idx < 0 || idx >= snapshots.length) {
                   return const SizedBox.shrink();
@@ -371,22 +409,22 @@ class PriceChartCard extends StatelessWidget {
         lineBarsData: [
           LineChartBarData(
             spots: spots,
-            isCurved: true,
+            isCurved: !isSingle,
             curveSmoothness: 0.25,
             color: accentColor,
             barWidth: 2.5,
             isStrokeCapRound: true,
             dotData: FlDotData(
-              show: values.length <= 15,
+              show: values.length <= 20,
               getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
-                radius: 3.2,
+                radius: isSingle ? 5.0 : 3.2,
                 color: accentColor,
-                strokeWidth: 1.5,
+                strokeWidth: 2.0,
                 strokeColor: AppColors.background,
               ),
             ),
             belowBarData: BarAreaData(
-              show: true,
+              show: !isSingle,
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,

@@ -11,6 +11,7 @@ class SummaryCards extends StatelessWidget {
     required this.latest,
     required this.isRefreshing,
     required this.intervalMinutes,
+    required this.secondsUntilNextSync,
     required this.onRefresh,
   });
 
@@ -18,7 +19,15 @@ class SummaryCards extends StatelessWidget {
   final PriceSnapshot? latest;
   final bool isRefreshing;
   final int intervalMinutes;
+  final int secondsUntilNextSync;
   final VoidCallback onRefresh;
+
+  String _formatCountdown(int totalSeconds) {
+    final safe = totalSeconds < 0 ? 0 : totalSeconds;
+    final m = (safe ~/ 60).toString().padLeft(2, '0');
+    final s = (safe % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -33,9 +42,7 @@ class SummaryCards extends StatelessWidget {
     final lyTime = latest != null
         ? latest!.timestampLibya.split(' ').last
         : '--:--:--';
-    final utcTime = latest != null
-        ? latest!.timestampUtc.toIso8601String().substring(11, 19)
-        : '--:--:--';
+    final countdownStr = _formatCountdown(secondsUntilNextSync);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -71,8 +78,7 @@ class SummaryCards extends StatelessWidget {
           _RefreshCard(
             strings: strings,
             lyTime: lyTime,
-            utcTime: utcTime,
-            intervalMinutes: intervalMinutes,
+            countdownStr: countdownStr,
             isRefreshing: isRefreshing,
             onRefresh: onRefresh,
           ),
@@ -219,16 +225,14 @@ class _RefreshCard extends StatelessWidget {
   const _RefreshCard({
     required this.strings,
     required this.lyTime,
-    required this.utcTime,
-    required this.intervalMinutes,
+    required this.countdownStr,
     required this.isRefreshing,
     required this.onRefresh,
   });
 
   final AppStrings strings;
   final String lyTime;
-  final String utcTime;
-  final int intervalMinutes;
+  final String countdownStr;
   final bool isRefreshing;
   final VoidCallback onRefresh;
 
@@ -284,12 +288,14 @@ class _RefreshCard extends StatelessWidget {
             ),
           ),
           Text(
-            '${strings.utcTime}: $utcTime • ${strings.autoTimerLabel} ${strings.minutesLabel(intervalMinutes)}',
+            strings.nextSyncIn(countdownStr),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               fontSize: 10,
-              color: AppColors.textMuted,
+              color: AppColors.binanceGold,
+              fontWeight: FontWeight.w600,
+              fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
           const SizedBox(height: 10),

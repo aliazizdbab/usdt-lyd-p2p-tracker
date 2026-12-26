@@ -8,6 +8,7 @@ import '../models/app_settings.dart';
 import '../models/price_snapshot.dart';
 import '../services/background_service.dart';
 import '../services/binance_p2p_service.dart';
+import '../services/cloud_history_service.dart';
 import '../services/csv_export_service.dart';
 import '../services/database_service.dart';
 import '../services/update_service.dart';
@@ -34,11 +35,16 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen>
     with WidgetsBindingObserver {
   final BinanceP2PService _p2pService = BinanceP2PService();
+  final CloudHistoryService _cloudService = CloudHistoryService();
   final UpdateService _updateService = UpdateService();
   final DatabaseService _db = DatabaseService.instance;
 
   late AppSettings _settings;
-  Timer? _autoTimer;
+  Timer? _countdownTimer;
+  Timer? _retryTimer;
+
+  late int _secondsRemaining;
+  int _consecutiveFailures = 0;
 
   PriceSnapshot? _latest;
   List<PriceSnapshot> _buyHistory = const [];
@@ -62,6 +68,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _settings = widget.initialSettings;
+    _secondsRemaining = _settings.intervalMinutes * 60;
     _bootstrap();
   }
 
@@ -78,8 +85,11 @@ class _DashboardScreenState extends State<DashboardScreen>
       setState(() => _initialLoaded = true);
     }
 
-    _restartTimer();
-    unawaited(_fetchLivePrice(silentIfRecent: false));
+    _startCountdownTicker();
+
+    // Immediately sync BOTH 24/7 cloud history AND live Binance P2P on startup
+    // so the user never has to tap Refresh manually.
+    unawaited(_syncAll(includeCloudHistory: true));
 
     if (_settings.autoCheckUpdates) {
       unawaited(_checkForUpdates(silent: true));
@@ -89,28 +99,57 @@ class _DashboardScreenState extends State<DashboardScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _reloadFromDb();
-      _restartTimer();
+      _startCountdownTicker();
+      _syncIfStale();
     } else if (state == AppLifecycleState.paused) {
-      _autoTimer?.cancel();
+      _countdownTimer?.cancel();
+      _retryTimer?.cancel();
+    }
+  }
+
+  Future<void> _syncIfStale() async {
+    await _reloadFromDb();
+    final latest = _latest;
+    final age = latest == null
+        ? const Duration(days: 1)
+        : DateTime.now().toUtc().difference(latest.timestampUtc);
+
+    // Auto-sync immediately upon returning if latest reading is older than 60s
+    // or older than the configured interval.
+    if (age.inSeconds >= 60) {
+      unawaited(_syncAll(includeCloudHistory: true));
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _autoTimer?.cancel();
+    _countdownTimer?.cancel();
+    _retryTimer?.cancel();
     _p2pService.dispose();
+    _cloudService.dispose();
     _updateService.dispose();
     super.dispose();
   }
 
-  void _restartTimer() {
-    _autoTimer?.cancel();
-    _autoTimer = Timer.periodic(
-      Duration(minutes: _settings.intervalMinutes),
-      (_) => _fetchLivePrice(silentIfRecent: true),
-    );
+  void _startCountdownTicker() {
+    _countdownTimer?.cancel();
+    if (_secondsRemaining <= 0 ||
+        _secondsRemaining > _settings.intervalMinutes * 60) {
+      _secondsRemaining = _settings.intervalMinutes * 60;
+    }
+
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      if (_isRefreshing) return;
+
+      if (_secondsRemaining <= 1) {
+        setState(() => _secondsRemaining = _settings.intervalMinutes * 60);
+        unawaited(_syncAll(includeCloudHistory: true));
+      } else {
+        setState(() => _secondsRemaining -= 1);
+      }
+    });
   }
 
   Future<void> _reloadFromDb() async {
@@ -132,8 +171,11 @@ class _DashboardScreenState extends State<DashboardScreen>
     });
   }
 
-  Future<void> _fetchLivePrice({bool silentIfRecent = false}) async {
+  /// Syncs both the 24/7 GitHub cloud historical archive AND live Binance P2P.
+  Future<void> _syncAll({bool includeCloudHistory = true}) async {
     if (_isRefreshing) return;
+    _retryTimer?.cancel();
+
     if (mounted) {
       setState(() {
         _isRefreshing = true;
@@ -141,33 +183,74 @@ class _DashboardScreenState extends State<DashboardScreen>
       });
     }
 
-    try {
-      final snapshot = await _p2pService.fetchSnapshot(
-        filterOutliers: _settings.filterOutliers,
-      );
-      await _db.insertSnapshot(snapshot);
+    var cloudMerged = 0;
+    String? liveError;
+
+    // Run cloud history sync and live Binance P2P fetch in parallel so UI updates fast.
+    final cloudFuture = includeCloudHistory
+        ? _cloudService
+            .fetchCloudHistory(githubRepo: _settings.githubRepo)
+            .catchError((_) => const <PriceSnapshot>[])
+        : Future.value(const <PriceSnapshot>[]);
+
+    final liveFuture = _p2pService
+        .fetchSnapshot(filterOutliers: _settings.filterOutliers)
+        .then<PriceSnapshot?>((snap) => snap)
+        .catchError((Object err) {
+      liveError = err.toString().replaceFirst('BinanceP2PException: ', '');
+      return null;
+    });
+
+    final cloudSnapshots = await cloudFuture;
+    if (cloudSnapshots.isNotEmpty) {
+      cloudMerged = await _db.mergeSnapshots(cloudSnapshots);
       await _reloadFromDb();
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _errorBanner = e.toString().replaceFirst('BinanceP2PException: ', '');
+    }
+
+    final liveSnapshot = await liveFuture;
+    if (liveSnapshot != null) {
+      await _db.upsertLiveSnapshot(liveSnapshot);
+      _consecutiveFailures = 0;
+      await _reloadFromDb();
+    } else if (liveError != null) {
+      _consecutiveFailures++;
+      if (_consecutiveFailures <= 3) {
+        final retrySeconds = 10 * _consecutiveFailures;
+        _retryTimer = Timer(Duration(seconds: retrySeconds), () {
+          if (mounted) {
+            unawaited(_syncAll(includeCloudHistory: true));
+          }
         });
       }
-    } finally {
-      if (mounted) {
-        setState(() => _isRefreshing = false);
+    }
+
+    if (mounted) {
+      setState(() {
+        _isRefreshing = false;
+        _secondsRemaining = _settings.intervalMinutes * 60;
+        _errorBanner = liveSnapshot == null ? liveError : null;
+      });
+
+      if (cloudMerged > 1) {
+        final s = AppStrings(isArabic: _settings.isArabic);
+        _showSnack(s.cloudSyncedNote(cloudMerged));
       }
     }
   }
 
   Future<void> _applySettings(AppSettings next) async {
     final intervalChanged = next.intervalMinutes != _settings.intervalMinutes;
-    setState(() => _settings = next);
+    setState(() {
+      _settings = next;
+      if (intervalChanged) {
+        _secondsRemaining = next.intervalMinutes * 60;
+      }
+    });
     widget.onSettingsChanged(next);
     await next.save();
 
     if (intervalChanged) {
-      _restartTimer();
+      _startCountdownTicker();
       unawaited(BackgroundService.schedulePeriodicFetch(next.intervalMinutes));
     }
   }
@@ -372,8 +455,10 @@ class _DashboardScreenState extends State<DashboardScreen>
                       Container(
                         width: 7,
                         height: 7,
-                        decoration: const BoxDecoration(
-                          color: AppColors.buyGreen,
+                        decoration: BoxDecoration(
+                          color: _isRefreshing
+                              ? AppColors.binanceGold
+                              : AppColors.buyGreen,
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -432,10 +517,46 @@ class _DashboardScreenState extends State<DashboardScreen>
           : RefreshIndicator(
               color: AppColors.binanceGold,
               backgroundColor: AppColors.surfaceElevated,
-              onRefresh: () => _fetchLivePrice(silentIfRecent: false),
+              onRefresh: () => _syncAll(includeCloudHistory: true),
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
                 children: [
+                  if (_isRefreshing && _latest == null) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceElevated,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Row(
+                        children: [
+                          const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.binanceGold,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              s.syncingCloudBanner,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   if (_pendingUpdate != null) ...[
                     _UpdateBanner(
                       strings: s,
@@ -447,7 +568,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                   if (_errorBanner != null) ...[
                     _ErrorBanner(
                       message: _errorBanner!,
-                      onRetry: () => _fetchLivePrice(silentIfRecent: false),
+                      onRetry: () => _syncAll(includeCloudHistory: true),
                     ),
                     const SizedBox(height: 12),
                   ],
@@ -456,7 +577,8 @@ class _DashboardScreenState extends State<DashboardScreen>
                     latest: _latest,
                     isRefreshing: _isRefreshing,
                     intervalMinutes: _settings.intervalMinutes,
-                    onRefresh: () => _fetchLivePrice(silentIfRecent: false),
+                    secondsUntilNextSync: _secondsRemaining,
+                    onRefresh: () => _syncAll(includeCloudHistory: true),
                   ),
                   const SizedBox(height: 16),
                   PriceChartCard(
