@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/alert_rule.dart';
 import '../models/app_settings.dart';
 import '../models/price_snapshot.dart';
 import '../models/wallet_transaction.dart';
@@ -119,13 +120,15 @@ class GoogleDriveBackupService {
     final db = DatabaseService.instance;
     final snapshots = await db.getAllSnapshotsRaw();
     final transactions = await db.getTransactions();
+    final alertRules = await db.getAlertRules();
 
     final payload = {
       'type': backupType,
-      'version': 2,
+      'version': 3,
       'updated_utc': DateTime.now().toUtc().toIso8601String(),
       'settings': settings.toBackupJson(),
       'wallet_transactions': transactions.map((t) => t.toJson()).toList(),
+      'alert_rules': alertRules.map((r) => r.toJson()).toList(),
       'price_snapshots': snapshots.map((s) => s.toMap()..remove('id')).toList(),
     };
     return jsonEncode(payload);
@@ -309,6 +312,14 @@ class GoogleDriveBackupService {
           .toList();
       await db.replaceAllTransactions(list);
       txRestored = list.length;
+    }
+
+    if (decoded['alert_rules'] is List) {
+      final rules = (decoded['alert_rules'] as List<dynamic>)
+          .whereType<Map<String, dynamic>>()
+          .map(AlertRule.fromMap)
+          .toList();
+      await db.replaceAllAlertRules(rules);
     }
 
     final snapList = decoded['price_snapshots'] ?? decoded['snapshots'];

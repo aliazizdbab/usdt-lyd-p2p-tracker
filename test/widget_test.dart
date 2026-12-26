@@ -2,8 +2,11 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:usdt_lyd_tracker/l10n/app_strings.dart';
+import 'package:usdt_lyd_tracker/models/alert_rule.dart';
+import 'package:usdt_lyd_tracker/models/app_settings.dart';
 import 'package:usdt_lyd_tracker/models/price_snapshot.dart';
 import 'package:usdt_lyd_tracker/models/wallet_transaction.dart';
+import 'package:usdt_lyd_tracker/services/alert_engine.dart';
 import 'package:usdt_lyd_tracker/services/cloud_history_service.dart';
 import 'package:usdt_lyd_tracker/services/database_service.dart';
 import 'package:usdt_lyd_tracker/services/market_data_service.dart';
@@ -175,5 +178,132 @@ void main() {
     expect(sampled.length, 100);
     expect(sampled.first.timestampLibya, 't0');
     expect(sampled.last.timestampLibya, 't999');
+  });
+
+  test('AlertEngine evaluates target price, volatility, spread, and wallet P&L', () {
+    final now = DateTime.utc(2026, 12, 26, 12, 0); // 14:00 Libya
+    final prev = PriceSnapshot(
+      timestampUtc: now.subtract(const Duration(minutes: 30)),
+      timestampLibya: '2026-12-26 13:30:00',
+      buyBestPrice: 11.50,
+      buyAvgPrice: 11.52,
+      sellBestPrice: 11.40,
+      sellAvgPrice: 11.38,
+      spread: 0.10,
+      spreadPercent: 0.88,
+    );
+    final latest = PriceSnapshot(
+      timestampUtc: now,
+      timestampLibya: '2026-12-26 14:00:00',
+      buyBestPrice: 12.00,
+      buyAvgPrice: 12.02,
+      sellBestPrice: 11.80,
+      sellAvgPrice: 11.78,
+      spread: 0.20,
+      spreadPercent: 1.69,
+    );
+    final wallet = WalletCalculator.calculate([
+      WalletTransaction(
+        id: 1,
+        timestampUtc: now.subtract(const Duration(days: 1)),
+        timestampLibya: '2026-12-25 14:00:00',
+        type: WalletTxType.buy,
+        usdtAmount: 100,
+        priceLyd: 10.0,
+      ),
+    ], latest.sellBestPrice); // value 1180 -> profit +180 LYD (+18%)
+
+    final rules = [
+      AlertRule(
+        id: 1,
+        category: AlertCategory.priceTarget,
+        metric: AlertMetric.buyBest,
+        condition: AlertCondition.above,
+        threshold: 11.95,
+        repeatMode: AlertRepeatMode.once,
+        createdUtc: now,
+      ),
+      AlertRule(
+        id: 2,
+        category: AlertCategory.volatility,
+        metric: AlertMetric.buyBest,
+        condition: AlertCondition.moveUp,
+        threshold: 3.0,
+        windowMinutes: 60,
+        isPercent: true,
+        repeatMode: AlertRepeatMode.repeat,
+        cooldownMinutes: 30,
+        createdUtc: now,
+      ),
+      AlertRule(
+        id: 3,
+        category: AlertCategory.spread,
+        metric: AlertMetric.spreadLyd,
+        condition: AlertCondition.above,
+        threshold: 0.15,
+        repeatMode: AlertRepeatMode.once,
+        createdUtc: now,
+      ),
+      AlertRule(
+        id: 4,
+        category: AlertCategory.walletPnl,
+        metric: AlertMetric.walletTotalLyd,
+        condition: AlertCondition.above,
+        threshold: 150.0,
+        repeatMode: AlertRepeatMode.once,
+        createdUtc: now,
+      ),
+    ];
+
+    final matches = AlertEngine.evaluate(
+      rules: rules,
+      latest: latest,
+      recentHistory: [prev, latest],
+      walletSummary: wallet,
+      settings: const AppSettings(quietHoursEnabled: false),
+      isArabic: true,
+      nowUtc: now,
+    );
+
+    expect(matches.length, 4);
+    // One-shot rules auto-disable
+    expect(matches.firstWhere((m) => m.updatedRule.id == 1).updatedRule.isEnabled, isFalse);
+    // Repeating rule stays enabled and respects cooldown
+    final volRuleAfter = matches.firstWhere((m) => m.updatedRule.id == 2).updatedRule;
+    expect(volRuleAfter.isEnabled, isTrue);
+
+    final secondPass = AlertEngine.evaluate(
+      rules: [volRuleAfter],
+      latest: latest,
+      recentHistory: [prev, latest],
+      walletSummary: wallet,
+      settings: const AppSettings(quietHoursEnabled: false),
+      isArabic: true,
+      nowUtc: now.add(const Duration(minutes: 10)),
+    );
+    expect(secondPass, isEmpty);
+  });
+
+  test('AlertEngine quiet hours handles midnight wrap-around in Libya time', () {
+    // 22:30 UTC = 00:30 Libya -> inside 23:00..07:00
+    expect(
+      AlertEngine.isInQuietHours(
+        DateTime.utc(2026, 12, 26, 22, 30),
+        enabled: true,
+        startHour: 23,
+        endHour: 7,
+      ),
+      isTrue,
+    );
+    // 10:00 UTC = 12:00 Libya -> outside 23:00..07:00
+    expect(
+      AlertEngine.isInQuietHours(
+        DateTime.utc(2026, 12, 26, 10, 0),
+        enabled: true,
+        startHour: 23,
+        endHour: 7,
+      ),
+      isFalse,
+    );
   });
 }

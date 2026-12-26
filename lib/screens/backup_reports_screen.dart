@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/app_settings.dart';
@@ -101,11 +103,112 @@ class _BackupReportsScreenState extends State<BackupReportsScreen> {
           widget.onBackupTimestampChanged(meta!.modifiedTimeUtc!.toIso8601String());
         }
       }
+    } on DriveBackupException catch (e) {
+      if (e.isOAuthNotConfigured && mounted) {
+        await _showGoogleOAuthHelpDialog();
+      } else {
+        _snack(e.message);
+      }
     } catch (e) {
       _snack('$e');
     } finally {
       if (mounted) setState(() => _busyGoogle = false);
     }
+  }
+
+  Future<void> _showGoogleOAuthHelpDialog() async {
+    final s = widget.strings;
+    const pkgName = 'ly.p2p.usdt_lyd_tracker';
+    const sha1 = '9F:8F:71:74:8E:24:F9:36:0C:32:65:E3:67:F5:E8:FF:B3:FC:68:41';
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: s.isArabic ? TextDirection.rtl : TextDirection.ltr,
+        child: AlertDialog(
+          backgroundColor: AppColors.surfaceElevated,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: AppColors.border),
+          ),
+          title: Row(
+            children: [
+              const Icon(Icons.key_rounded, color: AppColors.binanceGold),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  s.googleSetupTitle,
+                  style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  s.googleSetupIntro,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(s.googleSetupStep1, style: const TextStyle(fontSize: 12)),
+                const SizedBox(height: 4),
+                Text(s.googleSetupStep2, style: const TextStyle(fontSize: 12)),
+                const SizedBox(height: 4),
+                Text(s.googleSetupStep3, style: const TextStyle(fontSize: 12)),
+                const SizedBox(height: 10),
+                _CopyRow(
+                  label: s.pkgNameLabel,
+                  value: pkgName,
+                  onCopy: () {
+                    Clipboard.setData(const ClipboardData(text: pkgName));
+                    _snack(s.copiedLabel);
+                  },
+                ),
+                const SizedBox(height: 8),
+                _CopyRow(
+                  label: s.sha1Label,
+                  value: sha1,
+                  onCopy: () {
+                    Clipboard.setData(const ClipboardData(text: sha1));
+                    _snack(s.copiedLabel);
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(s.close),
+            ),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.binanceGold,
+                foregroundColor: AppColors.background,
+              ),
+              onPressed: () {
+                launchUrl(
+                  Uri.parse('https://console.cloud.google.com/apis/credentials'),
+                  mode: LaunchMode.externalApplication,
+                );
+              },
+              icon: const Icon(Icons.open_in_new_rounded, size: 16),
+              label: Text(
+                s.openGoogleConsole,
+                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _handleGoogleBackup() async {
@@ -290,7 +393,7 @@ class _BackupReportsScreenState extends State<BackupReportsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (user == null)
+              if (user == null) ...[
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xFF38BDF8),
@@ -315,7 +418,16 @@ class _BackupReportsScreenState extends State<BackupReportsScreen> {
                     s.signInWithGoogle,
                     style: const TextStyle(fontWeight: FontWeight.w800),
                   ),
-                )
+                ),
+                TextButton.icon(
+                  onPressed: _showGoogleOAuthHelpDialog,
+                  icon: const Icon(Icons.help_outline_rounded, size: 16),
+                  label: Text(
+                    s.googleSetupHelpBtn,
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                ),
+              ]
               else ...[
                 Container(
                   padding: const EdgeInsets.all(10),
@@ -822,6 +934,63 @@ class _SectionCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           child,
+        ],
+      ),
+    );
+  }
+}
+
+class _CopyRow extends StatelessWidget {
+  const _CopyRow({
+    required this.label,
+    required this.value,
+    required this.onCopy,
+  });
+
+  final String label;
+  final String value;
+  final VoidCallback onCopy;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                ),
+                const SizedBox(height: 2),
+                SelectableText(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.binanceGold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            onPressed: onCopy,
+            icon: const Icon(
+              Icons.copy_rounded,
+              size: 18,
+              color: AppColors.textSecondary,
+            ),
+          ),
         ],
       ),
     );

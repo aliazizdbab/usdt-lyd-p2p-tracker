@@ -21,6 +21,7 @@ import '../widgets/price_chart_card.dart';
 import '../widgets/settings_sheet.dart';
 import '../widgets/summary_cards.dart';
 import '../widgets/tradingview_chart_card.dart';
+import 'alerts_screen.dart';
 import 'backup_reports_screen.dart';
 import 'tradingview_fullscreen_screen.dart';
 import 'wallet_screen.dart';
@@ -63,6 +64,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   List<PriceSnapshot> _recent = const [];
   List<WalletTransaction> _transactions = const [];
   int _totalCount = 0;
+  int _activeAlertsCount = 0;
 
   TimeframeFilter _buyTimeframe = TimeframeFilter.h24;
   TimeframeFilter _sellTimeframe = TimeframeFilter.h24;
@@ -183,6 +185,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       _db.getRecentSnapshots(limit: 20),
       _db.getCount(),
       _db.getTransactions(),
+      _db.getActiveAlertRuleCount(),
     ]);
 
     if (!mounted) return;
@@ -194,6 +197,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       _recent = results[4] as List<PriceSnapshot>;
       _totalCount = results[5] as int;
       _transactions = results[6] as List<WalletTransaction>;
+      _activeAlertsCount = results[7] as int;
     });
   }
 
@@ -255,6 +259,10 @@ class _DashboardScreenState extends State<DashboardScreen>
     final liveSnapshot = await liveFuture;
     if (liveSnapshot != null) {
       await _db.upsertLiveSnapshot(liveSnapshot);
+      await evaluateAndNotifyAlerts(
+        latest: liveSnapshot,
+        settings: _settings,
+      );
       _consecutiveFailures = 0;
       await _reloadFromDb();
     } else if (liveError != null) {
@@ -665,6 +673,61 @@ class _DashboardScreenState extends State<DashboardScreen>
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: s.alertsTitle,
+            onPressed: () async {
+              await Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => AlertsScreen(
+                    settings: _settings,
+                    latestSnapshot: _latest,
+                    onSettingsChanged: _applySettings,
+                    onRulesChanged: () async {
+                      await _reloadFromDb();
+                      _scheduleAutoDriveBackup();
+                    },
+                  ),
+                ),
+              );
+              await _reloadFromDb();
+            },
+            icon: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(
+                  _activeAlertsCount > 0
+                      ? Icons.notifications_active_rounded
+                      : Icons.notifications_outlined,
+                  color: _activeAlertsCount > 0
+                      ? AppColors.binanceGold
+                      : AppColors.textPrimary,
+                ),
+                if (_activeAlertsCount > 0)
+                  Positioned(
+                    right: -5,
+                    top: -4,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4.5,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.sellRed,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        _activeAlertsCount > 9 ? '9+' : '$_activeAlertsCount',
+                        style: const TextStyle(
+                          fontSize: 9,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
           IconButton(
             tooltip: s.language,
             onPressed: () {

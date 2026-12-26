@@ -1,10 +1,57 @@
+import 'dart:async';
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'models/app_settings.dart';
 import 'screens/dashboard_screen.dart';
 import 'services/background_service.dart';
+import 'services/binance_p2p_service.dart';
+import 'services/database_service.dart';
+import 'services/live_monitor_bridge.dart';
+import 'services/notification_service.dart';
 import 'theme/app_theme.dart';
+
+/// Headless Dart entrypoint invoked by Android's `LiveMonitorService` when
+/// the user enables Fast 1-Minute Live Monitoring.
+@pragma('vm:entry-point')
+Future<void> liveMonitorMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  DartPluginRegistrant.ensureInitialized();
+  await NotificationService.instance.initialize();
+
+  Future<void> runTick() async {
+    final p2p = BinanceP2PService();
+    try {
+      final settings = await AppSettings.load();
+      final snap = await p2p.fetchSnapshot(
+        filterOutliers: settings.filterOutliers,
+        maxRetries: 2,
+      );
+      await DatabaseService.instance.upsertLiveSnapshot(snap);
+      await evaluateAndNotifyAlerts(latest: snap, settings: settings);
+
+      final lyTime = snap.timestampLibya.length >= 16
+          ? snap.timestampLibya.substring(11, 16)
+          : snap.timestampLibya;
+      final title = settings.isArabic
+          ? 'USDT/LYD مباشر ($lyTime)'
+          : 'USDT/LYD Live ($lyTime)';
+      final body = settings.isArabic
+          ? 'شراء: ${snap.buyBestPrice.toStringAsFixed(2)} د.ل  |  بيع: ${snap.sellBestPrice.toStringAsFixed(2)} د.ل  |  الفرق: ${snap.spread.toStringAsFixed(2)}'
+          : 'Buy: ${snap.buyBestPrice.toStringAsFixed(2)}  |  Sell: ${snap.sellBestPrice.toStringAsFixed(2)}  |  Spread: ${snap.spread.toStringAsFixed(2)}';
+      await LiveMonitorBridge.updateNotification(title: title, body: body);
+    } catch (e) {
+      debugPrint('LiveMonitor tick error: $e');
+    } finally {
+      p2p.dispose();
+    }
+  }
+
+  await runTick();
+  Timer.periodic(const Duration(seconds: 60), (_) => unawaited(runTick()));
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -27,11 +74,17 @@ Future<void> main() async {
 
   final settings = await AppSettings.load();
 
+  await NotificationService.instance.initialize();
+
   try {
     await BackgroundService.initialize();
     await BackgroundService.schedulePeriodicFetch(settings.intervalMinutes);
   } catch (e) {
     debugPrint('WorkManager init warning: $e');
+  }
+
+  if (settings.fastMonitorEnabled) {
+    unawaited(LiveMonitorBridge.start());
   }
 
   runApp(UsdtLydApp(initialSettings: settings));

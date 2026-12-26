@@ -1,6 +1,7 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import '../models/alert_rule.dart';
 import '../models/app_settings.dart';
 import '../models/price_snapshot.dart';
 import '../models/wallet_transaction.dart';
@@ -12,6 +13,8 @@ class DatabaseService {
   static const String _dbName = 'p2p_history.db';
   static const String _tableName = 'price_snapshots';
   static const String _walletTable = 'wallet_transactions';
+  static const String _alertRulesTable = 'alert_rules';
+  static const String _alertEventsTable = 'alert_events';
 
   Database? _db;
 
@@ -24,7 +27,7 @@ class DatabaseService {
 
     _db = await openDatabase(
       fullPath,
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE $_tableName (
@@ -45,10 +48,14 @@ class DatabaseService {
           'CREATE INDEX idx_timestamp_utc ON $_tableName(timestamp_utc)',
         );
         await _createWalletTable(db);
+        await _createAlertsTables(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await _createWalletTable(db);
+        }
+        if (oldVersion < 3) {
+          await _createAlertsTables(db);
         }
       },
     );
@@ -71,6 +78,41 @@ class DatabaseService {
     ''');
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_wallet_ts ON $_walletTable(timestamp_utc)',
+    );
+  }
+
+  Future<void> _createAlertsTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $_alertRulesTable (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        category TEXT NOT NULL,
+        metric TEXT NOT NULL,
+        condition TEXT NOT NULL,
+        threshold REAL NOT NULL,
+        window_minutes INTEGER NOT NULL DEFAULT 60,
+        is_percent INTEGER NOT NULL DEFAULT 0,
+        is_enabled INTEGER NOT NULL DEFAULT 1,
+        repeat_mode TEXT NOT NULL DEFAULT 'once',
+        cooldown_minutes INTEGER NOT NULL DEFAULT 30,
+        last_triggered_utc TEXT,
+        note TEXT NOT NULL DEFAULT '',
+        created_utc TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $_alertEventsTable (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        rule_id INTEGER,
+        timestamp_utc TEXT NOT NULL,
+        timestamp_libya TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        triggered_value REAL NOT NULL,
+        was_silenced INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_alert_events_ts ON $_alertEventsTable(timestamp_utc)',
     );
   }
 
@@ -294,6 +336,82 @@ class DatabaseService {
       }
       await batch.commit(noResult: true);
     });
+  }
+
+  // ==================== ALERT RULES & EVENTS ====================
+
+  Future<int> insertAlertRule(AlertRule rule) async {
+    final db = await database;
+    final map = rule.toMap()..remove('id');
+    return db.insert(_alertRulesTable, map);
+  }
+
+  Future<int> updateAlertRule(AlertRule rule) async {
+    if (rule.id == null) return 0;
+    final db = await database;
+    final map = rule.toMap()..remove('id');
+    return db.update(
+      _alertRulesTable,
+      map,
+      where: 'id = ?',
+      whereArgs: [rule.id],
+    );
+  }
+
+  Future<int> deleteAlertRule(int id) async {
+    final db = await database;
+    return db.delete(_alertRulesTable, where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<List<AlertRule>> getAlertRules() async {
+    final db = await database;
+    final rows = await db.query(
+      _alertRulesTable,
+      orderBy: 'is_enabled DESC, id DESC',
+    );
+    return rows.map(AlertRule.fromMap).toList();
+  }
+
+  Future<int> getActiveAlertRuleCount() async {
+    final db = await database;
+    final res = await db.rawQuery(
+      'SELECT COUNT(*) AS c FROM $_alertRulesTable WHERE is_enabled = 1',
+    );
+    return Sqflite.firstIntValue(res) ?? 0;
+  }
+
+  Future<void> replaceAllAlertRules(List<AlertRule> rules) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete(_alertRulesTable);
+      final batch = txn.batch();
+      for (final rule in rules) {
+        final map = rule.toMap()..remove('id');
+        batch.insert(_alertRulesTable, map);
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  Future<int> insertAlertEvent(AlertEvent event) async {
+    final db = await database;
+    final map = event.toMap()..remove('id');
+    return db.insert(_alertEventsTable, map);
+  }
+
+  Future<List<AlertEvent>> getAlertEvents({int limit = 100}) async {
+    final db = await database;
+    final rows = await db.query(
+      _alertEventsTable,
+      orderBy: 'timestamp_utc DESC, id DESC',
+      limit: limit,
+    );
+    return rows.map(AlertEvent.fromMap).toList();
+  }
+
+  Future<int> clearAlertEvents() async {
+    final db = await database;
+    return db.delete(_alertEventsTable);
   }
 
   Future<void> close() async {

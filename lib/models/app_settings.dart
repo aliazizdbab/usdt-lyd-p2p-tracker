@@ -15,6 +15,10 @@ class AppSettings {
     this.githubRepo = defaultGithubRepo,
     this.chartViewMode = ChartViewMode.classic,
     this.autoBackupToDrive = true,
+    this.quietHoursEnabled = false,
+    this.quietStartHour = 23,
+    this.quietEndHour = 7,
+    this.fastMonitorEnabled = false,
   });
 
   static const String defaultGithubRepo = 'aliazizdbab/usdt-lyd-p2p-tracker';
@@ -27,6 +31,10 @@ class AppSettings {
   final String githubRepo;
   final ChartViewMode chartViewMode;
   final bool autoBackupToDrive;
+  final bool quietHoursEnabled;
+  final int quietStartHour;
+  final int quietEndHour;
+  final bool fastMonitorEnabled;
 
   bool get isArabic => languageCode == 'ar';
 
@@ -38,6 +46,10 @@ class AppSettings {
     String? githubRepo,
     ChartViewMode? chartViewMode,
     bool? autoBackupToDrive,
+    bool? quietHoursEnabled,
+    int? quietStartHour,
+    int? quietEndHour,
+    bool? fastMonitorEnabled,
   }) =>
       AppSettings(
         intervalMinutes: intervalMinutes ?? this.intervalMinutes,
@@ -47,6 +59,10 @@ class AppSettings {
         githubRepo: githubRepo ?? this.githubRepo,
         chartViewMode: chartViewMode ?? this.chartViewMode,
         autoBackupToDrive: autoBackupToDrive ?? this.autoBackupToDrive,
+        quietHoursEnabled: quietHoursEnabled ?? this.quietHoursEnabled,
+        quietStartHour: quietStartHour ?? this.quietStartHour,
+        quietEndHour: quietEndHour ?? this.quietEndHour,
+        fastMonitorEnabled: fastMonitorEnabled ?? this.fastMonitorEnabled,
       );
 
   Map<String, dynamic> toBackupJson() => {
@@ -57,6 +73,9 @@ class AppSettings {
         'chart_view_mode':
             chartViewMode == ChartViewMode.tradingView ? 'tradingview' : 'classic',
         'auto_backup_to_drive': autoBackupToDrive,
+        'quiet_hours_enabled': quietHoursEnabled,
+        'quiet_start_hour': quietStartHour,
+        'quiet_end_hour': quietEndHour,
       };
 
   AppSettings mergeFromBackupJson(Map<String, dynamic> json) {
@@ -72,6 +91,9 @@ class AppSettings {
               ? ChartViewMode.tradingView
               : ChartViewMode.classic),
       autoBackupToDrive: json['auto_backup_to_drive'] as bool?,
+      quietHoursEnabled: json['quiet_hours_enabled'] as bool?,
+      quietStartHour: (json['quiet_start_hour'] as num?)?.toInt(),
+      quietEndHour: (json['quiet_end_hour'] as num?)?.toInt(),
     );
   }
 
@@ -82,6 +104,10 @@ class AppSettings {
   static const _kGithubRepo = 'github_repo';
   static const _kChartViewMode = 'chart_view_mode';
   static const _kAutoBackupToDrive = 'auto_backup_to_drive';
+  static const _kQuietEnabled = 'quiet_hours_enabled';
+  static const _kQuietStart = 'quiet_start_hour';
+  static const _kQuietEnd = 'quiet_end_hour';
+  static const _kFastMonitor = 'fast_monitor_enabled';
 
   static Future<AppSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -97,6 +123,10 @@ class AppSettings {
       githubRepo: prefs.getString(_kGithubRepo) ?? defaultGithubRepo,
       chartViewMode: mode,
       autoBackupToDrive: prefs.getBool(_kAutoBackupToDrive) ?? true,
+      quietHoursEnabled: prefs.getBool(_kQuietEnabled) ?? false,
+      quietStartHour: prefs.getInt(_kQuietStart) ?? 23,
+      quietEndHour: prefs.getInt(_kQuietEnd) ?? 7,
+      fastMonitorEnabled: prefs.getBool(_kFastMonitor) ?? false,
     );
   }
 
@@ -112,5 +142,9 @@ class AppSettings {
       chartViewMode == ChartViewMode.tradingView ? 'tradingview' : 'classic',
     );
     await prefs.setBool(_kAutoBackupToDrive, autoBackupToDrive);
+    await prefs.setBool(_kQuietEnabled, quietHoursEnabled);
+    await prefs.setInt(_kQuietStart, quietStartHour);
+    await prefs.setInt(_kQuietEnd, quietEndHour);
+    await prefs.setBool(_kFastMonitor, fastMonitorEnabled);
   }
 }

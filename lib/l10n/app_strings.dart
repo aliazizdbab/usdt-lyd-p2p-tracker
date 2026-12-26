@@ -234,4 +234,84 @@ class AppStrings {
   String get syncFullArchiveNow =>
       isArabic ? 'مزامنة الأرشيف الكامل الآن' : 'Sync Full Cloud Archive';
   String get syncedMonthsLabel => isArabic ? 'الأشهر المؤرشفة' : 'Archived Months';
+
+  // Google Sign-In OAuth helper
+  String get googleSetupHelpBtn =>
+      isArabic ? 'كيف أفعّل تسجيل الدخول بحساب Google؟' : 'How to enable Google Sign-In?';
+  String get googleSetupTitle =>
+      isArabic ? 'تفعيل ربط Google Drive' : 'Enable Google Drive Sign-In';
+  String get googleSetupIntro => isArabic
+      ? 'تسجيل الدخول بحساب Google يتطلب إضافة بصمة التطبيق مرة واحدة فقط في Google Cloud Console (دون الحاجة لإعادة بناء التطبيق). يمكنك استخدام النسخ الاحتياطي المحلي (JSON) فوراً حتى تفعل ذلك:'
+      : 'Google Sign-In requires registering this app fingerprint once in Google Cloud Console (no rebuild needed). Local JSON backup works right now:';
+  String get googleSetupStep1 => isArabic
+      ? '1. افتح Google Cloud Console وأنشئ مشروعاً، ثم فعّل Google Drive API.'
+      : '1. Open Google Cloud Console, create a project, and enable Google Drive API.';
+  String get googleSetupStep2 => isArabic
+      ? '2. من OAuth Consent Screen اختر External وأضف بريدك ضمن Test users.'
+      : '2. In OAuth Consent Screen, pick External and add your email to Test users.';
+  String get googleSetupStep3 => isArabic
+      ? '3. من Credentials → Create OAuth Client ID → Android وأدخل القيم التالية:'
+      : '3. In Credentials → Create OAuth Client ID → Android and enter:';
+  String get openGoogleConsole =>
+      isArabic ? 'فتح Google Cloud Console' : 'Open Google Cloud Console';
+  String get copiedLabel => isArabic ? 'تم النسخ!' : 'Copied!';
+  String get pkgNameLabel => isArabic ? 'اسم الحزمة (Package Name)' : 'Package Name';
+  String get sha1Label => isArabic ? 'بصمة SHA-1 الدائمة' : 'Permanent SHA-1';
+
+  // Alerts strings
+  String get alertsTitle => isArabic ? 'التنبيهات الذكية' : 'Smart Alerts';
+  String get activeAlertsTab => isArabic ? 'التنبيهات' : 'Alerts';
+  String get alertHistoryTab => isArabic ? 'السجل' : 'History';
+  String get addAlert => isArabic ? 'إضافة تنبيه' : 'Add Alert';
+  String get editAlert => isArabic ? 'تعديل تنبيه' : 'Edit Alert';
+  String get saveAlert => isArabic ? 'حفظ التنبيه' : 'Save Alert';
+  String get fastMonitorTitle =>
+      isArabic ? 'مراقبة فورية كل دقيقة' : 'Fast 1-Min Live Monitor';
+  String get fastMonitorSub => isArabic
+      ? 'إشعار صغير صامت يعرض السعر المباشر ويفحص التنبيهات كل 60 ثانية حتى والشاشة مغلقة.'
+      : 'Small silent notification showing live prices and checking alerts every 60s even with screen off.';
+  String get quietHoursTitle =>
+      isArabic ? 'ساعات الهدوء الليلية (توقيت ليبيا)' : 'Quiet Hours (Libya Time)';
+  String get quietHoursSub => isArabic
+      ? 'إيقاف صوت الإشعارات مؤقتاً مع حفظ التنبيه في السجل.'
+      : 'Silence notification sounds while still logging triggered alerts.';
+  String get quietFrom => isArabic ? 'من' : 'From';
+  String get quietTo => isArabic ? 'إلى' : 'To';
+  String get testNotificationBtn =>
+      isArabic ? 'اختبار الإشعار الآن' : 'Test Notification';
+  String get testNotificationSent =>
+      isArabic ? 'تم إرسال إشعار اختباري' : 'Test notification sent';
+  String get alertCatPrice => isArabic ? 'السعر المستهدف' : 'Price Target';
+  String get alertCatVolatility => isArabic ? 'تغيّر مفاجئ' : 'Market Move';
+  String get alertCatSpread => isArabic ? 'السبريد' : 'Spread';
+  String get alertCatWallet => isArabic ? 'محفظتي' : 'My Wallet';
+  String get alertCondAbove => isArabic ? 'أعلى من أو يساوي (≥)' : 'At or above (≥)';
+  String get alertCondBelow => isArabic ? 'أقل من أو يساوي (≤)' : 'At or below (≤)';
+  String get alertCondMoveUp => isArabic ? 'صعود مفاجئ (+)' : 'Jump up (+)';
+  String get alertCondMoveDown => isArabic ? 'هبوط مفاجئ (-)' : 'Drop down (-)';
+  String get alertCondMoveAny => isArabic ? 'أي حركة (±)' : 'Any move (±)';
+  String get alertRepeatOnce => isArabic ? 'مرة واحدة' : 'Once';
+  String get alertRepeatRepeat => isArabic ? 'متكرر' : 'Repeat';
+  String get alertCooldown => isArabic ? 'فترة التهدئة' : 'Cooldown';
+  String get alertWindow => isArabic ? 'النافذة الزمنية' : 'Time Window';
+  String get alertUnit => isArabic ? 'الوحدة' : 'Unit';
+  String get alertThreshold => isArabic ? 'القيمة المستهدفة' : 'Target Value';
+  String get alertMetric => isArabic ? 'المؤشر' : 'Metric';
+  String get noAlertsYet => isArabic
+      ? 'لا توجد تنبيهات مضافة بعد.'
+      : 'No alert rules configured yet.';
+  String get addFirstAlertHint => isArabic
+      ? 'اضغط "إضافة تنبيه" لمراقبة السعر أو التغيّر المفاجئ أو أرباح محفظتك تلقائياً.'
+      : 'Tap "Add Alert" to track target prices, sudden moves, spread, or wallet P&L.';
+  String get noAlertEventsYet => isArabic
+      ? 'لم يتم تفعيل أي تنبيه بعد.'
+      : 'No triggered alerts recorded yet.';
+  String get silencedBadge => isArabic ? 'صامت (هدوء ليلي)' : 'Silenced (Quiet Hours)';
+  String get clearAlertHistory => isArabic ? 'مسح السجل' : 'Clear History';
+  String get invalidThreshold =>
+      isArabic ? 'أدخل قيمة صحيحة' : 'Enter a valid numeric value';
+  String get deleteAlertConfirmTitle => isArabic ? 'حذف التنبيه' : 'Delete Alert';
+  String get deleteAlertConfirmBody => isArabic
+      ? 'هل تريد حذف قاعدة التنبيه هذه؟'
+      : 'Delete this alert rule?';
 }
