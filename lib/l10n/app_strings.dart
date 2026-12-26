@@ -128,4 +128,110 @@ class AppStrings {
   String get tvGestureHint => isArabic
       ? 'اسحب للتحريك • قرّب بإصبعين للتكبير • اضغط مطولاً للمؤشر'
       : 'Drag to pan • Pinch to zoom • Touch & hold for crosshair';
+
+  // Bottom navigation tabs
+  String get tabMarket => isArabic ? 'السوق' : 'Market';
+  String get tabWallet => isArabic ? 'محفظتي' : 'My Wallet';
+  String get tabReports => isArabic ? 'التقارير والنسخ' : 'Backup & Reports';
+
+  // Wallet strings
+  String get walletTitle => isArabic ? 'محفظتي (USDT / LYD)' : 'My Wallet (USDT / LYD)';
+  String get walletTotalInOut => isArabic ? 'إجمالي الداخل والخارج' : 'Total In & Out';
+  String get walletCurrentHoldings => isArabic ? 'الموجود حالياً' : 'Current Holdings';
+  String get netProfitLoss => isArabic ? 'صافي الربح / الخسارة' : 'Net Profit / Loss';
+  String get unrealizedPnl => isArabic ? 'ربح/خسارة الرصيد الحالي' : 'Holdings P&L';
+  String get realizedPnl => isArabic ? 'الربح المحقق' : 'Realized P&L';
+  String get currentBalance => isArabic ? 'رصيد المحفظة' : 'USDT Balance';
+  String get avgCost => isArabic ? 'متوسط التكلفة' : 'Avg Cost';
+  String get marketValue => isArabic ? 'القيمة الحالية' : 'Market Value';
+  String get totalIn => isArabic ? 'إجمالي الداخل' : 'Total In';
+  String get totalOut => isArabic ? 'إجمالي الخارج' : 'Total Out';
+  String get holdingCost => isArabic ? 'تكلفة الرصيد' : 'Holding Cost';
+  String get addTransaction => isArabic ? 'إضافة معاملة' : 'Add Transaction';
+  String get editTransaction => isArabic ? 'تعديل معاملة' : 'Edit Transaction';
+  String get saveTransaction => isArabic ? 'حفظ المعاملة' : 'Save Transaction';
+  String get txBuy => isArabic ? 'شراء' : 'Buy';
+  String get txSell => isArabic ? 'بيع' : 'Sell';
+  String get txDeposit => isArabic ? 'إيداع' : 'Deposit';
+  String get txWithdraw => isArabic ? 'سحب' : 'Withdraw';
+  String get txAll => isArabic ? 'الكل' : 'All';
+  String get amountUsdt => isArabic ? 'الكمية (USDT)' : 'Amount (USDT)';
+  String get unitPriceLyd => isArabic ? 'السعر للوحدة (د.ل)' : 'Unit Price (LYD)';
+  String get useLivePrice => isArabic ? 'استخدام السعر المباشر' : 'Use Live Price';
+  String get optionalFee => isArabic ? 'العمولة (اختياري)' : 'Fee (Optional)';
+  String get noteOptional => isArabic ? 'ملاحظة (اختياري)' : 'Note (Optional)';
+  String get dateAndTime => isArabic ? 'التاريخ والوقت' : 'Date & Time';
+  String get totalPreview => isArabic ? 'الإجمالي بالدينار' : 'Total (LYD)';
+  String get invalidAmount => isArabic ? 'أدخل كمية USDT صحيحة' : 'Enter a valid USDT amount';
+  String get invalidPrice => isArabic ? 'أدخل سعراً صحيحاً بالدينار' : 'Enter a valid LYD price';
+  String get noTransactionsYet => isArabic
+      ? 'لا توجد معاملات في محفظتك بعد.'
+      : 'No wallet transactions yet.';
+  String get addFirstTxHint => isArabic
+      ? 'اضغط "إضافة معاملة" لتسجيل أول عملية شراء أو بيع وحساب أرباحك تلقائياً.'
+      : 'Tap "Add Transaction" to record your first trade and track P&L automatically.';
+  String get deleteTxConfirmTitle => isArabic ? 'حذف المعاملة' : 'Delete Transaction';
+  String get deleteTxConfirmBody => isArabic
+      ? 'هل تريد حذف هذه المعاملة من محفظتك؟'
+      : 'Delete this transaction from your wallet?';
+  String get valuedAtSell => isArabic ? 'التقييم بسعر البيع المباشر' : 'Valued @ Best Sell';
+  String get printWalletPdf => isArabic ? 'طباعة تقرير PDF' : 'Print PDF Report';
+
+  // Backup & Reports strings
+  String get googleBackupTitle =>
+      isArabic ? 'النسخ الاحتياطي التلقائي (Google Drive)' : 'Google Drive Auto-Backup';
+  String get googleBackupSubtitle => isArabic
+      ? 'يحفظ محفظتك وسجل الأسعار تلقائياً في مجلد خاص وآمن داخل حسابك في قوقل.'
+      : 'Automatically saves your wallet & price history privately in your Google account.';
+  String get signInWithGoogle => isArabic ? 'تسجيل الدخول بحساب Google' : 'Sign in with Google';
+  String get signOut => isArabic ? 'تسجيل الخروج' : 'Sign out';
+  String get autoBackupToggle =>
+      isArabic ? 'نسخ احتياطي تلقائي بعد كل تعديل' : 'Auto-backup after every change';
+  String get backupNow => isArabic ? 'نسخ احتياطي الآن' : 'Backup Now';
+  String get restoreFromDrive => isArabic ? 'استعادة من Google Drive' : 'Restore from Drive';
+  String get lastBackupLabel => isArabic ? 'آخر نسخة احتياطية' : 'Last backup';
+  String get neverBackedUp => isArabic ? 'لم يتم النسخ بعد' : 'Not backed up yet';
+  String get backupSuccess =>
+      isArabic ? 'تم حفظ النسخة الاحتياطية في Google Drive بنجاح' : 'Backup saved to Google Drive';
+  String restoreSuccess(int txCount, int snapCount) => isArabic
+      ? 'تمت الاستعادة: $txCount معاملة ودمج $snapCount سعر'
+      : 'Restored $txCount transactions and merged $snapCount snapshots';
+  String get localBackupTitle =>
+      isArabic ? 'نسخة احتياطية محلية شاملة (ملف خاص)' : 'Local Full Backup (Private)';
+  String get exportFullBackup => isArabic ? 'حفظ نسخة كاملة (JSON)' : 'Save Full Backup (JSON)';
+  String get importFullBackup => isArabic ? 'استعادة نسخة كاملة' : 'Restore Full Backup';
+
+  String get reportsTitle =>
+      isArabic ? 'التقارير الاحترافية والطباعة (PDF)' : 'Professional PDF Reports';
+  String get reportsSubtitle => isArabic
+      ? 'تقرير شامل باللغتين مع شعار التطبيق وملخص الأرباح وسجل المعاملات وإحصائيات السوق.'
+      : 'Branded bilingual report with logo, P&L summary, transactions table & market stats.';
+  String get printPdf => isArabic ? 'طباعة التقرير (PDF)' : 'Print Report (PDF)';
+  String get sharePdf => isArabic ? 'مشاركة / حفظ PDF' : 'Share / Save PDF';
+
+  String get marketOnlyTitle =>
+      isArabic ? 'مشاركة بيانات السوق فقط (بدون محفظتك)' : 'Market Data Only (No Wallet)';
+  String get marketOnlyBadge =>
+      isArabic ? 'آمن للمشاركة العامة' : 'Safe to share publicly';
+  String get marketOnlySubtitle => isArabic
+      ? 'صدّر أسعار السوق فقط لتشاركها مع مستخدم آخر كبيانات مرجعية دون أي بيانات شخصية أو معاملات.'
+      : 'Export market prices only as reference data for other users without any wallet data.';
+  String get exportMarketJson => isArabic ? 'تصدير بيانات السوق (JSON)' : 'Export Market (JSON)';
+  String get exportMarketCsv => isArabic ? 'تصدير بيانات السوق (CSV)' : 'Export Market (CSV)';
+  String get importMarketData => isArabic ? 'استيراد بيانات سوق مرجعية' : 'Import Market Data';
+  String importMarketSuccess(int count) => isArabic
+      ? 'تم دمج $count قراءة سوق جديدة بنجاح'
+      : 'Merged $count new market snapshots';
+  String get importMarketEmpty => isArabic
+      ? 'لم يتم العثور على قراءات جديدة في الملف.'
+      : 'No new market snapshots found in the file.';
+
+  String get cloudArchiveTitle =>
+      isArabic ? 'الأرشيف السحابي الدائم (كل دقيقة 24/7)' : '24/7 Cloud Archive (Every 1 Min)';
+  String get cloudArchiveSubtitle => isArabic
+      ? 'يتم جلب وحفظ الأسعار كل دقيقة على GitHub مجاناً حتى لو أغلقت هاتفك أو حذفت التطبيق.'
+      : 'Prices are collected every minute on GitHub for free even if your phone is off or app is deleted.';
+  String get syncFullArchiveNow =>
+      isArabic ? 'مزامنة الأرشيف الكامل الآن' : 'Sync Full Cloud Archive';
+  String get syncedMonthsLabel => isArabic ? 'الأشهر المؤرشفة' : 'Archived Months';
 }

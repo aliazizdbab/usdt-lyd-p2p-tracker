@@ -1,16 +1,19 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/app_settings.dart';
 import '../models/price_snapshot.dart';
+import '../models/wallet_transaction.dart';
 import '../services/background_service.dart';
 import '../services/binance_p2p_service.dart';
 import '../services/cloud_history_service.dart';
-import '../services/csv_export_service.dart';
 import '../services/database_service.dart';
+import '../services/google_drive_backup_service.dart';
+import '../services/market_data_service.dart';
 import '../services/update_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/history_table.dart';
@@ -18,7 +21,9 @@ import '../widgets/price_chart_card.dart';
 import '../widgets/settings_sheet.dart';
 import '../widgets/summary_cards.dart';
 import '../widgets/tradingview_chart_card.dart';
+import 'backup_reports_screen.dart';
 import 'tradingview_fullscreen_screen.dart';
+import 'wallet_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
@@ -39,12 +44,15 @@ class _DashboardScreenState extends State<DashboardScreen>
   final BinanceP2PService _p2pService = BinanceP2PService();
   final CloudHistoryService _cloudService = CloudHistoryService();
   final UpdateService _updateService = UpdateService();
+  final GoogleDriveBackupService _driveService = GoogleDriveBackupService();
   final DatabaseService _db = DatabaseService.instance;
 
   late AppSettings _settings;
   Timer? _countdownTimer;
   Timer? _retryTimer;
+  Timer? _driveBackupDebounce;
 
+  int _selectedTab = 0;
   late int _secondsRemaining;
   int _consecutiveFailures = 0;
 
@@ -53,6 +61,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   List<PriceSnapshot> _sellHistory = const [];
   List<PriceSnapshot> _tvHistory = const [];
   List<PriceSnapshot> _recent = const [];
+  List<WalletTransaction> _transactions = const [];
   int _totalCount = 0;
 
   TimeframeFilter _buyTimeframe = TimeframeFilter.h24;
@@ -67,6 +76,9 @@ class _DashboardScreenState extends State<DashboardScreen>
   String? _errorBanner;
   String _appVersion = '';
   UpdateInfo? _pendingUpdate;
+
+  GoogleSignInAccount? _googleUser;
+  String? _lastBackupUtc;
 
   @override
   void initState() {
@@ -85,6 +97,15 @@ class _DashboardScreenState extends State<DashboardScreen>
       }
     } catch (_) {}
 
+    _lastBackupUtc = await GoogleDriveBackupService.getLastDriveBackupUtc();
+    unawaited(
+      _driveService.signInSilently().then((acc) {
+        if (mounted && acc != null) {
+          setState(() => _googleUser = acc);
+        }
+      }),
+    );
+
     await _reloadFromDb();
     if (mounted) {
       setState(() => _initialLoaded = true);
@@ -92,8 +113,7 @@ class _DashboardScreenState extends State<DashboardScreen>
 
     _startCountdownTicker();
 
-    // Immediately sync BOTH 24/7 cloud history AND live Binance P2P on startup
-    // so the user never has to tap Refresh manually.
+    // Immediately sync BOTH 24/7 cloud history AND live Binance P2P on startup.
     unawaited(_syncAll(includeCloudHistory: true));
 
     if (_settings.autoCheckUpdates) {
@@ -118,9 +138,6 @@ class _DashboardScreenState extends State<DashboardScreen>
     final age = latest == null
         ? const Duration(days: 1)
         : DateTime.now().toUtc().difference(latest.timestampUtc);
-
-    // Auto-sync immediately upon returning if latest reading is older than 60s
-    // or older than the configured interval.
     if (age.inSeconds >= 60) {
       unawaited(_syncAll(includeCloudHistory: true));
     }
@@ -131,9 +148,11 @@ class _DashboardScreenState extends State<DashboardScreen>
     WidgetsBinding.instance.removeObserver(this);
     _countdownTimer?.cancel();
     _retryTimer?.cancel();
+    _driveBackupDebounce?.cancel();
     _p2pService.dispose();
     _cloudService.dispose();
     _updateService.dispose();
+    _driveService.dispose();
     super.dispose();
   }
 
@@ -145,9 +164,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
 
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      if (_isRefreshing) return;
-
+      if (!mounted || _isRefreshing) return;
       if (_secondsRemaining <= 1) {
         setState(() => _secondsRemaining = _settings.intervalMinutes * 60);
         unawaited(_syncAll(includeCloudHistory: true));
@@ -165,6 +182,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       _db.getSnapshots(timeframe: _tvTimeframe),
       _db.getRecentSnapshots(limit: 20),
       _db.getCount(),
+      _db.getTransactions(),
     ]);
 
     if (!mounted) return;
@@ -175,11 +193,29 @@ class _DashboardScreenState extends State<DashboardScreen>
       _tvHistory = results[3] as List<PriceSnapshot>;
       _recent = results[4] as List<PriceSnapshot>;
       _totalCount = results[5] as int;
+      _transactions = results[6] as List<WalletTransaction>;
     });
   }
 
-  /// Syncs both the 24/7 GitHub cloud historical archive AND live Binance P2P.
-  Future<void> _syncAll({bool includeCloudHistory = true}) async {
+  void _scheduleAutoDriveBackup() {
+    if (_googleUser == null || !_settings.autoBackupToDrive) return;
+    _driveBackupDebounce?.cancel();
+    _driveBackupDebounce = Timer(const Duration(seconds: 5), () async {
+      try {
+        final ts = await _driveService.backupNow(_settings);
+        if (mounted) {
+          setState(() => _lastBackupUtc = ts.toIso8601String());
+        }
+      } catch (e) {
+        debugPrint('Silent Google Drive backup failed: $e');
+      }
+    });
+  }
+
+  Future<void> _syncAll({
+    bool includeCloudHistory = true,
+    bool forceFullCloudResync = false,
+  }) async {
     if (_isRefreshing) return;
     _retryTimer?.cancel();
 
@@ -193,10 +229,12 @@ class _DashboardScreenState extends State<DashboardScreen>
     var cloudMerged = 0;
     String? liveError;
 
-    // Run cloud history sync and live Binance P2P fetch in parallel so UI updates fast.
     final cloudFuture = includeCloudHistory
         ? _cloudService
-            .fetchCloudHistory(githubRepo: _settings.githubRepo)
+            .fetchCloudHistory(
+              githubRepo: _settings.githubRepo,
+              forceFullResync: forceFullCloudResync,
+            )
             .catchError((_) => const <PriceSnapshot>[])
         : Future.value(const <PriceSnapshot>[]);
 
@@ -264,21 +302,15 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   Future<void> _exportCsv() async {
     final s = AppStrings(isArabic: _settings.isArabic);
-    final all = await _db.getSnapshots(timeframe: TimeframeFilter.all);
-    if (!mounted) return;
-
-    if (all.isEmpty) {
-      _showSnack(s.noDataToExport);
-      return;
-    }
-
     try {
-      await CsvExportService.exportAndShare(
-        snapshots: all,
-        subject: 'Binance P2P USDT/LYD History',
+      final count = await MarketDataService.exportMarketCsvAndShare(
+        subject: 'Binance P2P USDT/LYD Market Data',
       );
+      if (count == 0 && mounted) {
+        _showSnack(s.noDataToExport);
+      }
     } catch (e) {
-      _showSnack('$e');
+      if (mounted) _showSnack('$e');
     }
   }
 
@@ -416,6 +448,153 @@ class _DashboardScreenState extends State<DashboardScreen>
   Widget build(BuildContext context) {
     final s = AppStrings(isArabic: _settings.isArabic);
 
+    final marketBody = RefreshIndicator(
+      color: AppColors.binanceGold,
+      backgroundColor: AppColors.surfaceElevated,
+      onRefresh: () => _syncAll(includeCloudHistory: true),
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+        children: [
+          if (_isRefreshing && _latest == null) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceElevated,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                children: [
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.binanceGold,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      s.syncingCloudBanner,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (_pendingUpdate != null) ...[
+            _UpdateBanner(
+              strings: s,
+              info: _pendingUpdate!,
+              onTap: () => _showUpdateDialog(_pendingUpdate!),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (_errorBanner != null) ...[
+            _ErrorBanner(
+              message: _errorBanner!,
+              onRetry: () => _syncAll(includeCloudHistory: true),
+            ),
+            const SizedBox(height: 12),
+          ],
+          SummaryCards(
+            strings: s,
+            latest: _latest,
+            isRefreshing: _isRefreshing,
+            intervalMinutes: _settings.intervalMinutes,
+            secondsUntilNextSync: _secondsRemaining,
+            onRefresh: () => _syncAll(includeCloudHistory: true),
+          ),
+          const SizedBox(height: 16),
+          _ChartModeSwitcher(
+            strings: s,
+            mode: _settings.chartViewMode,
+            onChanged: (nextMode) {
+              _applySettings(_settings.copyWith(chartViewMode: nextMode));
+            },
+          ),
+          const SizedBox(height: 14),
+          if (_settings.chartViewMode == ChartViewMode.tradingView)
+            TradingViewChartCard(
+              strings: s,
+              snapshots: _tvHistory,
+              timeframe: _tvTimeframe,
+              metricMode: _tvMetric,
+              onTimeframeChanged: (tf) async {
+                setState(() => _tvTimeframe = tf);
+                final rows = await _db.getSnapshots(timeframe: tf);
+                if (mounted) setState(() => _tvHistory = rows);
+              },
+              onMetricModeChanged: (m) => setState(() => _tvMetric = m),
+              onOpenFullscreen: (side, style, showEma, showSpread) {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => TradingViewFullscreenScreen(
+                      strings: s,
+                      initialSnapshots: _tvHistory,
+                      initialTimeframe: _tvTimeframe,
+                      initialMetricMode: _tvMetric,
+                      initialSide: side,
+                      initialStyle: style,
+                      initialShowEma: showEma,
+                      initialShowSpread: showSpread,
+                    ),
+                  ),
+                );
+              },
+            )
+          else ...[
+            PriceChartCard(
+              strings: s,
+              title: s.buyChartTitle,
+              subtitle: s.buyChartSubtitle,
+              accentColor: AppColors.buyGreen,
+              snapshots: _buyHistory,
+              isBuyChart: true,
+              timeframe: _buyTimeframe,
+              metricMode: _buyMetric,
+              onTimeframeChanged: (tf) async {
+                setState(() => _buyTimeframe = tf);
+                final rows = await _db.getSnapshots(timeframe: tf);
+                if (mounted) setState(() => _buyHistory = rows);
+              },
+              onMetricModeChanged: (m) => setState(() => _buyMetric = m),
+            ),
+            const SizedBox(height: 16),
+            PriceChartCard(
+              strings: s,
+              title: s.sellChartTitle,
+              subtitle: s.sellChartSubtitle,
+              accentColor: AppColors.sellRed,
+              snapshots: _sellHistory,
+              isBuyChart: false,
+              timeframe: _sellTimeframe,
+              metricMode: _sellMetric,
+              onTimeframeChanged: (tf) async {
+                setState(() => _sellTimeframe = tf);
+                final rows = await _db.getSnapshots(timeframe: tf);
+                if (mounted) setState(() => _sellHistory = rows);
+              },
+              onMetricModeChanged: (m) => setState(() => _sellMetric = m),
+            ),
+          ],
+          const SizedBox(height: 16),
+          HistoryTable(
+            strings: s,
+            recent: _recent,
+            totalCount: _totalCount,
+            onExportCsv: _exportCsv,
+          ),
+        ],
+      ),
+    );
+
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 16,
@@ -521,155 +700,79 @@ class _DashboardScreenState extends State<DashboardScreen>
           ? const Center(
               child: CircularProgressIndicator(color: AppColors.binanceGold),
             )
-          : RefreshIndicator(
-              color: AppColors.binanceGold,
-              backgroundColor: AppColors.surfaceElevated,
-              onRefresh: () => _syncAll(includeCloudHistory: true),
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
-                children: [
-                  if (_isRefreshing && _latest == null) ...[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceElevated,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Row(
-                        children: [
-                          const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: AppColors.binanceGold,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              s.syncingCloudBanner,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (_pendingUpdate != null) ...[
-                    _UpdateBanner(
-                      strings: s,
-                      info: _pendingUpdate!,
-                      onTap: () => _showUpdateDialog(_pendingUpdate!),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (_errorBanner != null) ...[
-                    _ErrorBanner(
-                      message: _errorBanner!,
-                      onRetry: () => _syncAll(includeCloudHistory: true),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  SummaryCards(
-                    strings: s,
-                    latest: _latest,
-                    isRefreshing: _isRefreshing,
-                    intervalMinutes: _settings.intervalMinutes,
-                    secondsUntilNextSync: _secondsRemaining,
-                    onRefresh: () => _syncAll(includeCloudHistory: true),
+          : IndexedStack(
+              index: _selectedTab,
+              children: [
+                marketBody,
+                WalletScreen(
+                  strings: s,
+                  transactions: _transactions,
+                  liveSellPrice: _latest?.sellBestPrice ?? 0.0,
+                  liveBuyPrice: _latest?.buyBestPrice ?? 0.0,
+                  onTransactionsChanged: () async {
+                    await _reloadFromDb();
+                    _scheduleAutoDriveBackup();
+                  },
+                ),
+                BackupReportsScreen(
+                  strings: s,
+                  settings: _settings,
+                  driveService: _driveService,
+                  googleUser: _googleUser,
+                  lastBackupUtc: _lastBackupUtc,
+                  transactions: _transactions,
+                  totalSnapshots: _totalCount,
+                  liveSellPrice: _latest?.sellBestPrice ?? 0.0,
+                  onSettingsChanged: _applySettings,
+                  onGoogleUserChanged: (acc) {
+                    setState(() => _googleUser = acc);
+                    if (acc != null) _scheduleAutoDriveBackup();
+                  },
+                  onBackupTimestampChanged: (ts) {
+                    setState(() => _lastBackupUtc = ts);
+                  },
+                  onDataReloadRequired: _reloadFromDb,
+                  onSyncFullCloudArchive: () => _syncAll(
+                    includeCloudHistory: true,
+                    forceFullCloudResync: true,
                   ),
-                  const SizedBox(height: 16),
-                  _ChartModeSwitcher(
-                    strings: s,
-                    mode: _settings.chartViewMode,
-                    onChanged: (nextMode) {
-                      _applySettings(_settings.copyWith(chartViewMode: nextMode));
-                    },
-                  ),
-                  const SizedBox(height: 14),
-                  if (_settings.chartViewMode == ChartViewMode.tradingView)
-                    TradingViewChartCard(
-                      strings: s,
-                      snapshots: _tvHistory,
-                      timeframe: _tvTimeframe,
-                      metricMode: _tvMetric,
-                      onTimeframeChanged: (tf) async {
-                        setState(() => _tvTimeframe = tf);
-                        final rows = await _db.getSnapshots(timeframe: tf);
-                        if (mounted) setState(() => _tvHistory = rows);
-                      },
-                      onMetricModeChanged: (m) => setState(() => _tvMetric = m),
-                      onOpenFullscreen: (side, style, showEma, showSpread) {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => TradingViewFullscreenScreen(
-                              strings: s,
-                              initialSnapshots: _tvHistory,
-                              initialTimeframe: _tvTimeframe,
-                              initialMetricMode: _tvMetric,
-                              initialSide: side,
-                              initialStyle: style,
-                              initialShowEma: showEma,
-                              initialShowSpread: showSpread,
-                            ),
-                          ),
-                        );
-                      },
-                    )
-                  else ...[
-                    PriceChartCard(
-                      strings: s,
-                      title: s.buyChartTitle,
-                      subtitle: s.buyChartSubtitle,
-                      accentColor: AppColors.buyGreen,
-                      snapshots: _buyHistory,
-                      isBuyChart: true,
-                      timeframe: _buyTimeframe,
-                      metricMode: _buyMetric,
-                      onTimeframeChanged: (tf) async {
-                        setState(() => _buyTimeframe = tf);
-                        final rows = await _db.getSnapshots(timeframe: tf);
-                        if (mounted) setState(() => _buyHistory = rows);
-                      },
-                      onMetricModeChanged: (m) => setState(() => _buyMetric = m),
-                    ),
-                    const SizedBox(height: 16),
-                    PriceChartCard(
-                      strings: s,
-                      title: s.sellChartTitle,
-                      subtitle: s.sellChartSubtitle,
-                      accentColor: AppColors.sellRed,
-                      snapshots: _sellHistory,
-                      isBuyChart: false,
-                      timeframe: _sellTimeframe,
-                      metricMode: _sellMetric,
-                      onTimeframeChanged: (tf) async {
-                        setState(() => _sellTimeframe = tf);
-                        final rows = await _db.getSnapshots(timeframe: tf);
-                        if (mounted) setState(() => _sellHistory = rows);
-                      },
-                      onMetricModeChanged: (m) => setState(() => _sellMetric = m),
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  HistoryTable(
-                    strings: s,
-                    recent: _recent,
-                    totalCount: _totalCount,
-                    onExportCsv: _exportCsv,
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _selectedTab,
+        onDestinationSelected: (idx) => setState(() => _selectedTab = idx),
+        backgroundColor: AppColors.surface,
+        indicatorColor: AppColors.binanceGoldSoft,
+        surfaceTintColor: Colors.transparent,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        destinations: [
+          NavigationDestination(
+            icon: const Icon(Icons.candlestick_chart_outlined),
+            selectedIcon: const Icon(
+              Icons.candlestick_chart_rounded,
+              color: AppColors.binanceGold,
+            ),
+            label: s.tabMarket,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.account_balance_wallet_outlined),
+            selectedIcon: const Icon(
+              Icons.account_balance_wallet_rounded,
+              color: AppColors.binanceGold,
+            ),
+            label: s.tabWallet,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.cloud_sync_outlined),
+            selectedIcon: const Icon(
+              Icons.cloud_sync_rounded,
+              color: AppColors.binanceGold,
+            ),
+            label: s.tabReports,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -738,12 +841,10 @@ class _ModeTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final activeBg = accentGold
-        ? AppColors.binanceGold
-        : AppColors.surfaceElevated;
-    final activeFg = accentGold
-        ? AppColors.background
-        : AppColors.textPrimary;
+    final activeBg =
+        accentGold ? AppColors.binanceGold : AppColors.surfaceElevated;
+    final activeFg =
+        accentGold ? AppColors.background : AppColors.textPrimary;
 
     return InkWell(
       borderRadius: BorderRadius.circular(10),
@@ -754,9 +855,8 @@ class _ModeTab extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected ? activeBg : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
-          border: selected && !accentGold
-              ? Border.all(color: AppColors.border)
-              : null,
+          border:
+              selected && !accentGold ? Border.all(color: AppColors.border) : null,
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -823,7 +923,11 @@ class _UpdateBanner extends StatelessWidget {
                 ),
               ),
             ),
-            const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.binanceGold),
+            const Icon(
+              Icons.arrow_forward_ios_rounded,
+              size: 14,
+              color: AppColors.binanceGold,
+            ),
           ],
         ),
       ),

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g., v1.0.1)'
+        description: 'Release tag (e.g., v2.0.1)'
         required: false
         type: string
 
@@ -33,6 +33,27 @@ jobs:
         with:
           channel: 'stable'
           cache: true
+
+      - name: Configure permanent release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            mkdir -p android/keystore
+            echo "$KEYSTORE_BASE64" | base64 -d > android/keystore/release.jks
+            cat > android/key.properties <<EOF
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=../keystore/release.jks
+          EOF
+            echo "Release signing configured."
+          else
+            echo "Warning: KEYSTORE_BASE64 secret not set, falling back to debug signing."
+          fi
 
       - name: Install dependencies
         run: flutter pub get

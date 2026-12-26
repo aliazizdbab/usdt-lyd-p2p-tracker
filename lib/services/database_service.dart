@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../models/app_settings.dart';
 import '../models/price_snapshot.dart';
+import '../models/wallet_transaction.dart';
 
 class DatabaseService {
   DatabaseService._();
@@ -10,6 +11,7 @@ class DatabaseService {
 
   static const String _dbName = 'p2p_history.db';
   static const String _tableName = 'price_snapshots';
+  static const String _walletTable = 'wallet_transactions';
 
   Database? _db;
 
@@ -22,7 +24,7 @@ class DatabaseService {
 
     _db = await openDatabase(
       fullPath,
-      version: 1,
+      version: 2,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE $_tableName (
@@ -42,10 +44,37 @@ class DatabaseService {
         await db.execute(
           'CREATE INDEX idx_timestamp_utc ON $_tableName(timestamp_utc)',
         );
+        await _createWalletTable(db);
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await _createWalletTable(db);
+        }
       },
     );
     return _db!;
   }
+
+  Future<void> _createWalletTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $_walletTable (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        timestamp_utc TEXT NOT NULL,
+        timestamp_libya TEXT NOT NULL,
+        tx_type TEXT NOT NULL,
+        usdt_amount REAL NOT NULL,
+        price_lyd REAL NOT NULL,
+        fee_amount REAL NOT NULL DEFAULT 0,
+        fee_currency TEXT NOT NULL DEFAULT 'usdt',
+        note TEXT NOT NULL DEFAULT ''
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_wallet_ts ON $_walletTable(timestamp_utc)',
+    );
+  }
+
+  // ==================== PRICE SNAPSHOTS ====================
 
   Future<int> insertSnapshot(PriceSnapshot snapshot) async {
     final db = await database;
@@ -79,8 +108,8 @@ class DatabaseService {
     }
   }
 
-  /// Merges cloud historical snapshots into local SQLite while deduplicating
-  /// by UTC minute (`YYYY-MM-DDTHH:MM`) so local and cloud data never clash.
+  /// Merges cloud or imported historical snapshots into local SQLite while
+  /// deduplicating by UTC minute (`YYYY-MM-DDTHH:MM`).
   Future<int> mergeSnapshots(List<PriceSnapshot> snapshots) async {
     if (snapshots.isEmpty) return 0;
     final db = await database;
@@ -126,6 +155,7 @@ class DatabaseService {
   Future<List<PriceSnapshot>> getSnapshots({
     TimeframeFilter timeframe = TimeframeFilter.all,
     int? limit,
+    int? maxPoints = 600,
   }) async {
     final db = await database;
     String? where;
@@ -159,7 +189,32 @@ class DatabaseService {
       limit: limit,
     );
 
+    final all = rows.map(PriceSnapshot.fromMap).toList();
+    if (maxPoints != null && all.length > maxPoints && maxPoints >= 2) {
+      return downsample(all, maxPoints);
+    }
+    return all;
+  }
+
+  /// Fetches every raw price snapshot without downsampling for backup/export.
+  Future<List<PriceSnapshot>> getAllSnapshotsRaw() async {
+    final db = await database;
+    final rows = await db.query(_tableName, orderBy: 'timestamp_utc ASC');
     return rows.map(PriceSnapshot.fromMap).toList();
+  }
+
+  static List<PriceSnapshot> downsample(
+    List<PriceSnapshot> input,
+    int maxPoints,
+  ) {
+    if (input.length <= maxPoints || maxPoints < 2) return input;
+    final result = <PriceSnapshot>[];
+    final step = (input.length - 1) / (maxPoints - 1);
+    for (var i = 0; i < maxPoints - 1; i++) {
+      result.add(input[(i * step).round()]);
+    }
+    result.add(input.last);
+    return result;
   }
 
   Future<List<PriceSnapshot>> getRecentSnapshots({int limit = 25}) async {
@@ -181,6 +236,64 @@ class DatabaseService {
   Future<int> clearAll() async {
     final db = await database;
     return db.delete(_tableName);
+  }
+
+  // ==================== WALLET TRANSACTIONS ====================
+
+  Future<int> insertTransaction(WalletTransaction tx) async {
+    final db = await database;
+    final map = tx.toMap()..remove('id');
+    return db.insert(_walletTable, map);
+  }
+
+  Future<int> updateTransaction(WalletTransaction tx) async {
+    if (tx.id == null) return 0;
+    final db = await database;
+    final map = tx.toMap()..remove('id');
+    return db.update(
+      _walletTable,
+      map,
+      where: 'id = ?',
+      whereArgs: [tx.id],
+    );
+  }
+
+  Future<int> deleteTransaction(int id) async {
+    final db = await database;
+    return db.delete(_walletTable, where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<List<WalletTransaction>> getTransactions() async {
+    final db = await database;
+    final rows = await db.query(
+      _walletTable,
+      orderBy: 'timestamp_utc DESC, id DESC',
+    );
+    return rows.map(WalletTransaction.fromMap).toList();
+  }
+
+  Future<int> getTransactionCount() async {
+    final db = await database;
+    final res = await db.rawQuery('SELECT COUNT(*) AS c FROM $_walletTable');
+    return Sqflite.firstIntValue(res) ?? 0;
+  }
+
+  Future<int> clearTransactions() async {
+    final db = await database;
+    return db.delete(_walletTable);
+  }
+
+  Future<void> replaceAllTransactions(List<WalletTransaction> items) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete(_walletTable);
+      final batch = txn.batch();
+      for (final tx in items) {
+        final map = tx.toMap()..remove('id');
+        batch.insert(_walletTable, map);
+      }
+      await batch.commit(noResult: true);
+    });
   }
 
   Future<void> close() async {
