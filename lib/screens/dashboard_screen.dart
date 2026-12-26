@@ -904,6 +904,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                   isSyncing: _syncingLydollar,
                   onRefresh: _syncLydollar,
                   onLoadOlder: _loadOlderLydollar,
+                  latestP2pSnapshot: _latest,
                 ),
                 AnalysisScreen(
                   strings: s,
@@ -932,6 +933,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                   strings: s,
                   transactions: _transactions,
                   latestSnapshot: _latest,
+                  libyaSummaries: _lydollarSummaries,
                   onAlertsOrPlansChanged: () async {
                     await _reloadFromDb();
                     _scheduleAutoDriveBackup();

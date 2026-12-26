@@ -210,6 +210,7 @@ def parse_html(page_html: str):
                     "price": round(price, 4),
                     "timestamp_utc": ts_utc,
                     "timestamp_libya": ts_ly,
+                    "source": "lydollar",
                 }
             )
         rates.extend(post_rates)
@@ -239,6 +240,215 @@ def parse_html(page_html: str):
     return rates, news, oldest_id
 
 
+def normalize_digits(s: str) -> str:
+    return s.translate(AR_DIGITS)
+
+
+def fetch_almashhad_recent():
+    rates = []
+    news = []
+    cat_url = "https://almashhadlibya.com/category/economic-news/currency-prices/"
+    try:
+        req = urllib.request.Request(cat_url, headers=HEADERS)
+        body = urllib.request.urlopen(req, timeout=12).read().decode("utf-8", errors="replace")
+        ids = []
+        for m in re.finditer(r"https://almashhadlibya\.com/economic-news/currency-prices/(\d+)", body):
+            aid = int(m.group(1))
+            if aid not in ids:
+                ids.append(aid)
+            if len(ids) >= 2:
+                break
+        for aid in ids:
+            try:
+                art_url = f"https://almashhadlibya.com/economic-news/currency-prices/{aid}"
+                art = urllib.request.urlopen(urllib.request.Request(art_url, headers=HEADERS), timeout=12).read().decode("utf-8", errors="replace")
+                msg_id = 900000000 + aid
+                m_dt = re.search(r'article:published_time"\s+content="([^"]+)"|datePublished"\s*:\s*"([^"]+)"', art)
+                raw_dt = (m_dt.group(1) or m_dt.group(2)) if m_dt else None
+                try:
+                    dt_utc = datetime.fromisoformat(raw_dt.replace("Z", "+00:00")).astimezone(timezone.utc) if raw_dt else datetime.now(timezone.utc)
+                except Exception:
+                    dt_utc = datetime.now(timezone.utc)
+                ts_utc = dt_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+                ts_ly = (dt_utc + timedelta(hours=2)).strftime("%Y-%m-%d %H:%M:%S")
+                m_h1 = re.search(r"<h1[^>]*>(.*?)</h1>", art, re.S)
+                title = strip_html(m_h1.group(1)) if m_h1 else ""
+                paras = [normalize_digits(strip_html(p)) for p in re.findall(r"<p[^>]*>(.*?)</p>", art, re.S)]
+                paras = [p for p in paras if p]
+                full = "\n".join(paras)
+                seen = set()
+
+                def add_r(key, ar, en, cat, unit, val, lo, hi):
+                    if key in seen or not (lo <= val <= hi):
+                        return
+                    seen.add(key)
+                    rates.append({
+                        "msg_id": msg_id,
+                        "asset_key": key,
+                        "label_ar": ar,
+                        "label_en": en,
+                        "category": cat,
+                        "unit": unit,
+                        "price": round(val, 4),
+                        "timestamp_utc": ts_utc,
+                        "timestamp_libya": ts_ly,
+                        "source": "almashhad",
+                    })
+
+                def ext(pat):
+                    m = re.search(pat, full)
+                    return float(m.group(1).replace(",", "")) if m else None
+
+                cash_g = ext(r"(\d+(?:\.\d+)?)\s*دينار\w*\s*(?:للدولار\s*)?نقد")
+                if cash_g is not None:
+                    add_r("usd_cash", "الدولار كاش (الموازي)", "USD Cash (Parallel)", "currency", "LYD", cash_g, 4.0, 30.0)
+                chk_g = ext(r"(\d+(?:\.\d+)?)\s*دينار\w*\s*(?:عبر\s*(?:التعاملات\s*)?)?بالصكوك")
+                if chk_g is not None:
+                    add_r("usd_check", "الدولار صك", "USD Check", "currency", "LYD", chk_g, 4.0, 30.0)
+
+                tri = ext(r"طرابلس[^.\d]{0,30}(\d{1,2}\.\d{1,3})")
+                if tri is not None:
+                    add_r("usd_cash_tripoli", "الدولار كاش — طرابلس", "USD Cash — Tripoli", "currency", "LYD", tri, 4.0, 30.0)
+                ben = ext(r"بنغازي[^.\d]{0,30}(\d{1,2}\.\d{1,3})")
+                if ben is not None:
+                    add_r("usd_cash_benghazi", "الدولار كاش — بنغازي", "USD Cash — Benghazi", "currency", "LYD", ben, 4.0, 30.0)
+                zli = ext(r"زليتن[^.\d]{0,30}(\d{1,2}\.\d{1,3})")
+                if zli is not None:
+                    add_r("usd_cash_zliten", "الدولار كاش — زليتن", "USD Cash — Zliten", "currency", "LYD", zli, 4.0, 30.0)
+
+                bcd = ext(r"التجارة\s+والتنمية\s*[:\-]?\s*(\d{1,2}\.\d{1,3})")
+                if bcd is not None:
+                    add_r("usd_check_bcd", "صك التجارة والتنمية", "Check — BCD Bank", "currency", "LYD", bcd, 4.0, 30.0)
+                jum = ext(r"الجمهورية\s*[:\-]?\s*(\d{1,2}\.\d{1,3})")
+                if jum is not None:
+                    add_r("usd_check_jumhouria", "صك مصرف الجمهورية", "Check — Jumhouria Bank", "currency", "LYD", jum, 4.0, 30.0)
+                wah = ext(r"الوحدة\s*[:\-]?\s*(\d{1,2}\.\d{1,3})")
+                if wah is not None:
+                    add_r("usd_check_wahda", "صك مصرف الوحدة", "Check — Wahda Bank", "currency", "LYD", wah, 4.0, 30.0)
+
+                if "usd_cash" not in seen and tri is not None:
+                    add_r("usd_cash", "الدولار كاش (الموازي)", "USD Cash (Parallel)", "currency", "LYD", tri, 4.0, 30.0)
+                if "usd_check" not in seen:
+                    bvals = [v for v in (bcd, jum, wah) if v is not None]
+                    if bvals:
+                        add_r("usd_check", "الدولار صك", "USD Check", "currency", "LYD", sum(bvals) / len(bvals), 4.0, 30.0)
+
+                if title:
+                    summary = next((p for p in paras if len(p) > 40 and "امساكية" not in p and "adsbygoogle" not in p), "")
+                    news.append({
+                        "msg_id": msg_id,
+                        "timestamp_utc": ts_utc,
+                        "timestamp_libya": ts_ly,
+                        "title": (title[:140] + "…") if len(title) > 140 else title,
+                        "body": (summary[:320] + "…") if len(summary) > 320 else summary,
+                        "article_url": art_url,
+                    })
+            except Exception as exc:
+                print(f"Almashhad article error ({aid}): {exc}", file=sys.stderr)
+    except Exception as exc:
+        print(f"Almashhad index error: {exc}", file=sys.stderr)
+    return rates, news
+
+
+def fetch_dollar2day_rates():
+    rates = []
+    try:
+        req = urllib.request.Request("https://dollar2day.com/", headers=HEADERS)
+        page = urllib.request.urlopen(req, timeout=12).read().decode("utf-8", errors="replace")
+        dt_utc = datetime.now(timezone.utc)
+        ts_utc = dt_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+        ts_ly = (dt_utc + timedelta(hours=2)).strftime("%Y-%m-%d %H:%M:%S")
+        msg_id = 800000000 + int(dt_utc.timestamp() // 3600)
+        tables = re.findall(r"<table[^>]*>(.*?)</table>", page, re.S)
+        if not tables:
+            return rates
+        tbl = tables[1] if len(tables) >= 2 else tables[0]
+        seen = set()
+        for row in re.findall(r"<tr[^>]*>(.*?)</tr>", tbl, re.S):
+            cells = [normalize_digits(strip_html(c)) for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", row, re.S)]
+            if len(cells) < 2:
+                continue
+            name = cells[0]
+            m = re.search(r"(\d+(?:\.\d+)?)", cells[1])
+            if not m:
+                continue
+            val = float(m.group(1))
+
+            def add_d(key, ar, en, cat, v, lo, hi):
+                if key in seen or not (lo <= v <= hi):
+                    return
+                seen.add(key)
+                rates.append({
+                    "msg_id": msg_id,
+                    "asset_key": key,
+                    "label_ar": ar,
+                    "label_en": en,
+                    "category": cat,
+                    "unit": "LYD",
+                    "price": round(v, 4),
+                    "timestamp_utc": ts_utc,
+                    "timestamp_libya": ts_ly,
+                    "source": "dollar2day",
+                })
+
+            if "الدولار" in name:
+                add_d("usd_cash", "الدولار كاش (الموازي)", "USD Cash (Parallel)", "currency", val, 4.0, 30.0)
+                if len(cells) >= 3:
+                    mo = re.search(r"(\d+(?:\.\d+)?)", cells[2])
+                    if mo:
+                        add_d("cbl_sell", "الرسمي المركزي (بيع)", "CBL Official (Sell)", "official", float(mo.group(1)), 3.0, 15.0)
+            elif "اليورو" in name:
+                add_d("eur", "اليورو", "Euro (EUR)", "currency", val, 4.0, 35.0)
+            elif "الإسترليني" in name or "الاسترليني" in name:
+                add_d("gbp", "الجنيه الإسترليني", "British Pound (GBP)", "currency", val, 5.0, 40.0)
+            elif "التونسي" in name:
+                add_d("tnd", "الدينار التونسي", "Tunisian Dinar", "currency", val, 0.5, 15.0)
+            elif "السعودي" in name:
+                add_d("sar", "الريال السعودي", "Saudi Riyal (SAR)", "currency", val, 0.5, 15.0)
+            elif "الليرة" in name or "التركية" in name:
+                add_d("try_lira", "الليرة التركية", "Turkish Lira", "currency", val, 0.01, 10.0)
+    except Exception as exc:
+        print(f"Dollar2Day error: {exc}", file=sys.stderr)
+    return rates
+
+
+def compute_check_premium(rates_dict):
+    latest_cash = None
+    latest_check = None
+    for r in rates_dict.values():
+        k = r.get("asset_key")
+        if k == "usd_cash":
+            if latest_cash is None or r["timestamp_utc"] > latest_cash["timestamp_utc"]:
+                latest_cash = r
+        elif k == "usd_check":
+            if latest_check is None or r["timestamp_utc"] > latest_check["timestamp_utc"]:
+                latest_check = r
+    if not latest_cash or not latest_check:
+        return None
+    c_val = float(latest_cash["price"])
+    k_val = float(latest_check["price"])
+    if c_val <= 0 or k_val <= 0:
+        return None
+    ts_utc = max(latest_cash["timestamp_utc"], latest_check["timestamp_utc"])
+    try:
+        dt = datetime.fromisoformat(ts_utc.replace("Z", "+00:00")).astimezone(timezone.utc)
+    except Exception:
+        dt = datetime.now(timezone.utc)
+    bucket_id = 700000000 + int(dt.timestamp() // 300)
+    return {
+        "msg_id": bucket_id,
+        "asset_key": "check_premium",
+        "label_ar": "علاوة الصكوك (الصك − الكاش)",
+        "label_en": "Check Premium (Check - Cash)",
+        "category": "currency",
+        "unit": "LYD",
+        "price": round(k_val - c_val, 3),
+        "timestamp_utc": ts_utc,
+        "timestamp_libya": (dt + timedelta(hours=2)).strftime("%Y-%m-%d %H:%M:%S"),
+        "source": "derived",
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", required=True, help="Output lydollar.json path")
@@ -254,6 +464,7 @@ def main() -> int:
         try:
             loaded = json.loads(out_path.read_text(encoding="utf-8"))
             for r in loaded.get("rates", []):
+                r.setdefault("source", "lydollar")
                 existing_rates[(int(r["msg_id"]), r["asset_key"])] = r
             for n in loaded.get("news", []):
                 existing_news[int(n["msg_id"])] = n
@@ -282,11 +493,37 @@ def main() -> int:
         lowest = oldest
         next_before = oldest
 
+    # Secondary open sources (Almashhad + Dollar2Day)
+    sec_rates, sec_news = fetch_almashhad_recent()
+    sec_rates.extend(fetch_dollar2day_rates())
+
+    # Cross-check secondary usd_cash/usd_check against latest @lydollar readings
+    ly_base = {}
+    for r in existing_rates.values():
+        if r.get("source") == "lydollar" and r.get("asset_key") in ("usd_cash", "usd_check"):
+            prev = ly_base.get(r["asset_key"])
+            if prev is None or r["timestamp_utc"] > prev["timestamp_utc"]:
+                ly_base[r["asset_key"]] = r
+
+    for r in sec_rates:
+        k = r["asset_key"]
+        if k in ly_base and ly_base[k]["price"] > 0:
+            if abs(r["price"] - ly_base[k]["price"]) / ly_base[k]["price"] > 0.15:
+                continue
+        existing_rates[(int(r["msg_id"]), k)] = r
+    for n in sec_news:
+        existing_news[int(n["msg_id"])] = n
+
+    prem = compute_check_premium(existing_rates)
+    if prem is not None:
+        existing_rates[(int(prem["msg_id"]), prem["asset_key"])] = prem
+
     ordered_rates = sorted(existing_rates.values(), key=lambda x: (x["timestamp_utc"], x["msg_id"], x["asset_key"]))[-MAX_RATES:]
     ordered_news = sorted(existing_news.values(), key=lambda x: (x["timestamp_utc"], x["msg_id"]), reverse=True)[:MAX_NEWS]
 
     payload = {
-        "source": "@lydollar",
+        "source": "multi_source",
+        "sources": ["@lydollar", "almashhadlibya.com", "dollar2day.com"],
         "updated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "rates_count": len(ordered_rates),
         "news_count": len(ordered_news),
@@ -295,7 +532,7 @@ def main() -> int:
     }
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(payload, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
-    print(f"Saved @lydollar archive: {len(ordered_rates)} rates, {len(ordered_news)} news items")
+    print(f"Saved multi-source archive: {len(ordered_rates)} rates, {len(ordered_news)} news items")
     return 0
 
 

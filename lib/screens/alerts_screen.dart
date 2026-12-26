@@ -32,6 +32,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
   late AppSettings _settings;
   List<AlertRule> _rules = const [];
   List<AlertEvent> _events = const [];
+  Map<String, double> _libyaRates = const {};
   int _subTab = 0; // 0 = rules, 1 = history
   bool _loading = true;
 
@@ -46,11 +47,21 @@ class _AlertsScreenState extends State<AlertsScreen> {
     final results = await Future.wait([
       _db.getAlertRules(),
       _db.getAlertEvents(limit: 100),
+      _db.getAllLydollarAssetSummaries(),
     ]);
     if (!mounted) return;
+    final summaries = results[2] as List<dynamic>;
+    final rateMap = <String, double>{};
+    for (final item in summaries) {
+      final key = item.assetKey as String;
+      if (key == 'usd_cash' || key == 'usd_check' || key == 'check_premium') {
+        rateMap[key] = item.latestPrice as double;
+      }
+    }
     setState(() {
       _rules = results[0] as List<AlertRule>;
       _events = results[1] as List<AlertEvent>;
+      _libyaRates = rateMap;
       _loading = false;
     });
   }
@@ -102,6 +113,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
           strings: s,
           existing: existing,
           latest: widget.latestSnapshot,
+          libyaRates: _libyaRates,
         ),
       ),
     );
@@ -171,6 +183,11 @@ class _AlertsScreenState extends State<AlertsScreen> {
       AlertMetric.walletTotalPercent => '${s.walletTotalInOut} (%)',
       AlertMetric.walletHoldingsLyd => '${s.walletCurrentHoldings} (${s.lyd})',
       AlertMetric.walletHoldingsPercent => '${s.walletCurrentHoldings} (%)',
+      AlertMetric.usdCash => s.isArabic ? 'الدولار كاش' : 'USD Cash',
+      AlertMetric.usdCheck => s.isArabic ? 'الدولار صكوك' : 'USD Check',
+      AlertMetric.checkPremium => s.isArabic ? 'علاوة الصكوك' : 'Check Premium',
+      AlertMetric.p2pVsCashSpread =>
+        s.isArabic ? 'فارق P2P عن الكاش' : 'P2P vs Cash Spread',
     };
     final opStr = switch (r.condition) {
       AlertCondition.above => '≥',
@@ -696,11 +713,13 @@ class _AddEditAlertSheet extends StatefulWidget {
     required this.strings,
     required this.existing,
     required this.latest,
+    this.libyaRates = const {},
   });
 
   final AppStrings strings;
   final AlertRule? existing;
   final PriceSnapshot? latest;
+  final Map<String, double> libyaRates;
 
   @override
   State<_AddEditAlertSheet> createState() => _AddEditAlertSheetState();
@@ -781,9 +800,16 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
     }
 
     AlertMetric resolvedMetric = _metric;
+    bool resolvedIsPercent = _isPercent;
     if (_category == AlertCategory.spread) {
-      resolvedMetric =
-          _isPercent ? AlertMetric.spreadPercent : AlertMetric.spreadLyd;
+      if (_metric == AlertMetric.checkPremium ||
+          _metric == AlertMetric.p2pVsCashSpread) {
+        resolvedMetric = _metric;
+        resolvedIsPercent = false;
+      } else {
+        resolvedMetric =
+            _isPercent ? AlertMetric.spreadPercent : AlertMetric.spreadLyd;
+      }
     } else if (_category == AlertCategory.walletPnl) {
       final isTotal = _metric == AlertMetric.walletTotalLyd ||
           _metric == AlertMetric.walletTotalPercent;
@@ -803,7 +829,7 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
       condition: _condition,
       threshold: val,
       windowMinutes: _windowMinutes,
-      isPercent: _isPercent,
+      isPercent: resolvedIsPercent,
       isEnabled: widget.existing?.isEnabled ?? true,
       repeatMode: _repeatMode,
       cooldownMinutes: _cooldownMinutes,
@@ -817,10 +843,25 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
   @override
   Widget build(BuildContext context) {
     final s = widget.strings;
-    final showUnitToggle = _category != AlertCategory.priceTarget;
+    final isLibyaSpread = _category == AlertCategory.spread &&
+        (_metric == AlertMetric.checkPremium ||
+            _metric == AlertMetric.p2pVsCashSpread);
+    final showUnitToggle = _category != AlertCategory.priceTarget && !isLibyaSpread;
     final isVol = _category == AlertCategory.volatility;
     final isPriceOrVol =
         _category == AlertCategory.priceTarget || _category == AlertCategory.volatility;
+    double? liveHint;
+    if (_metric == AlertMetric.usdCash) {
+      liveHint = widget.libyaRates['usd_cash'];
+    } else if (_metric == AlertMetric.usdCheck) {
+      liveHint = widget.libyaRates['usd_check'];
+    } else if (_metric == AlertMetric.checkPremium) {
+      liveHint = widget.libyaRates['check_premium'];
+    } else if (_metric == AlertMetric.p2pVsCashSpread) {
+      final c = widget.libyaRates['usd_cash'];
+      final p = widget.latest?.buyBestPrice;
+      if (c != null && p != null && c > 0 && p > 0) liveHint = p - c;
+    }
 
     return SafeArea(
       child: Padding(
@@ -882,6 +923,41 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
                     _metricChip(AlertMetric.buyAvg, '${s.txBuy} (${s.avg5})'),
                     _metricChip(AlertMetric.sellBest, '${s.txSell} (${s.bestLabel})'),
                     _metricChip(AlertMetric.sellAvg, '${s.txSell} (${s.avg5})'),
+                    if (!isVol) ...[
+                      _metricChip(
+                        AlertMetric.usdCash,
+                        s.isArabic ? 'الدولار كاش' : 'USD Cash',
+                      ),
+                      _metricChip(
+                        AlertMetric.usdCheck,
+                        s.isArabic ? 'الدولار صكوك' : 'USD Check',
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 10),
+              ] else if (_category == AlertCategory.spread) ...[
+                Text(
+                  s.alertMetric,
+                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _metricChip(
+                      AlertMetric.spreadLyd,
+                      s.isArabic ? 'سبريد P2P' : 'P2P Spread',
+                    ),
+                    _metricChip(
+                      AlertMetric.checkPremium,
+                      s.isArabic ? 'علاوة الصكوك' : 'Check Premium',
+                    ),
+                    _metricChip(
+                      AlertMetric.p2pVsCashSpread,
+                      s.isArabic ? 'فارق P2P عن الكاش' : 'P2P vs Cash',
+                    ),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -955,6 +1031,11 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
                       ),
                       decoration: InputDecoration(
                         labelText: s.alertThreshold,
+                        helperText: liveHint != null
+                            ? (s.isArabic
+                                ? 'السعر الحالي: ${liveHint.toStringAsFixed(2)} د.ل'
+                                : 'Current: ${liveHint.toStringAsFixed(2)} LYD')
+                            : null,
                         filled: true,
                         fillColor: AppColors.surfaceElevated,
                         border: OutlineInputBorder(

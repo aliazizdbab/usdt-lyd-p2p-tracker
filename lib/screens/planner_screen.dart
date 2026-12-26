@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/alert_rule.dart';
+import '../models/lydollar_models.dart';
 import '../models/price_snapshot.dart';
 import '../models/saved_plan.dart';
 import '../models/wallet_transaction.dart';
@@ -22,12 +23,14 @@ class PlannerScreen extends StatefulWidget {
     required this.transactions,
     required this.latestSnapshot,
     required this.onAlertsOrPlansChanged,
+    this.libyaSummaries = const [],
   });
 
   final AppStrings strings;
   final List<WalletTransaction> transactions;
   final PriceSnapshot? latestSnapshot;
   final Future<void> Function() onAlertsOrPlansChanged;
+  final List<LydollarAssetSummary> libyaSummaries;
 
   @override
   State<PlannerScreen> createState() => _PlannerScreenState();
@@ -75,6 +78,12 @@ class _PlannerScreenState extends State<PlannerScreen> {
   double _simPrice = 11.75;
   bool _simPriceInitialized = false;
 
+  // Cash / Check / USDT Arbitrage
+  ArbitragePair _arbPair = ArbitragePair.cashVsCheck;
+  late final TextEditingController _arbAmountCtrl;
+  late final TextEditingController _arbRateACtrl;
+  late final TextEditingController _arbRateBCtrl;
+
   @override
   void initState() {
     super.initState();
@@ -120,7 +129,43 @@ class _PlannerScreenState extends State<PlannerScreen> {
       _simPriceInitialized = true;
     }
 
+    _arbAmountCtrl = TextEditingController(text: '1000');
+    _arbRateACtrl = TextEditingController(
+      text: (_findLibyaRate('usd_cash') ?? sell).toStringAsFixed(2),
+    );
+    _arbRateBCtrl = TextEditingController(
+      text: (_findLibyaRate('usd_check') ?? buy).toStringAsFixed(2),
+    );
+
     _refreshSavedCount();
+  }
+
+  double? _findLibyaRate(String key) {
+    for (final s in widget.libyaSummaries) {
+      if (s.assetKey == key) return s.latestPrice;
+    }
+    return null;
+  }
+
+  void _syncArbAutoRates() {
+    final cash = _findLibyaRate('usd_cash');
+    final check = _findLibyaRate('usd_check');
+    final p2pBuy = widget.latestSnapshot?.buyBestPrice;
+    switch (_arbPair) {
+      case ArbitragePair.cashVsCheck:
+        if (cash != null) _arbRateACtrl.text = cash.toStringAsFixed(2);
+        if (check != null) _arbRateBCtrl.text = check.toStringAsFixed(2);
+      case ArbitragePair.cashVsUsdt:
+        if (cash != null) _arbRateACtrl.text = cash.toStringAsFixed(2);
+        if (p2pBuy != null && p2pBuy > 0) {
+          _arbRateBCtrl.text = p2pBuy.toStringAsFixed(2);
+        }
+      case ArbitragePair.checkVsUsdt:
+        if (check != null) _arbRateACtrl.text = check.toStringAsFixed(2);
+        if (p2pBuy != null && p2pBuy > 0) {
+          _arbRateBCtrl.text = p2pBuy.toStringAsFixed(2);
+        }
+    }
   }
 
   @override
@@ -148,6 +193,9 @@ class _PlannerScreenState extends State<PlannerScreen> {
       _totalCapCtrl,
       _desiredProfitCtrl,
       _capTargetSellCtrl,
+      _arbAmountCtrl,
+      _arbRateACtrl,
+      _arbRateBCtrl,
       ..._tpPctCtrls,
       ..._tpPriceCtrls,
     ]) {
@@ -550,6 +598,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
         PlanType.takeProfitLadder => s.toolTakeProfit,
         PlanType.capitalRisk => s.toolCapital,
         PlanType.scenarioSim => s.toolSimulator,
+        PlanType.arbitrage => s.toolArbitrage,
       };
 
   @override
@@ -574,6 +623,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
     TakeProfitPlanResult? tpRes;
     CapitalRiskResult? capRes;
     ScenarioSimResult? simRes;
+    ArbitrageResult? arbRes;
     late PlanPdfData pdfData;
     late String summaryText;
     VoidCallback? convertAlertsAction;
@@ -825,6 +875,84 @@ class _PlannerScreenState extends State<PlannerScreen> {
               )
               .toList(),
         );
+
+      case PlanType.arbitrage:
+        final liveCash = _findLibyaRate('usd_cash') ?? liveSell;
+        final liveCheck = _findLibyaRate('usd_check') ?? liveBuy;
+        final liveP2p = liveBuy > 0 ? liveBuy : liveCash;
+        final double autoA;
+        final double autoB;
+        switch (_arbPair) {
+          case ArbitragePair.cashVsCheck:
+            autoA = liveCash;
+            autoB = liveCheck;
+          case ArbitragePair.cashVsUsdt:
+            autoA = liveCash;
+            autoB = liveP2p;
+          case ArbitragePair.checkVsUsdt:
+            autoA = liveCheck;
+            autoB = liveP2p;
+        }
+        final useAuto = _sourceMode == PlanSourceMode.autoWallet;
+        final rateA = useAuto ? autoA : _num(_arbRateACtrl, autoA);
+        final rateB = useAuto ? autoB : _num(_arbRateBCtrl, autoB);
+        final amt = _num(_arbAmountCtrl, 1000);
+        arbRes = PlannerCalculator.calculateArbitrage(
+          pair: _arbPair,
+          amountUsd: amt,
+          rateA: rateA,
+          rateB: rateB,
+          feePercent: feePct,
+        );
+        final legA = s.isArabic ? arbRes.legALabelAr : arbRes.legALabelEn;
+        final legB = s.isArabic ? arbRes.legBLabelAr : arbRes.legBLabelEn;
+        summaryText =
+            '$legA / $legB: ${arbRes.netDiffLyd >= 0 ? '+' : ''}${arbRes.netDiffLyd.toStringAsFixed(1)} ${s.lyd}';
+        pdfData = PlanPdfData(
+          title: titleText,
+          strategyLabel: s.toolArbitrage,
+          sourceModeLabel: sourceLabel,
+          kpis: [
+            PlanKpiItem(
+              label: s.arbGrossDiffLabel,
+              value: '${arbRes.grossDiffLyd.toStringAsFixed(2)} ${s.lyd}',
+              sub: '${arbRes.grossDiffPercent.toStringAsFixed(2)}%',
+              isPositive: true,
+            ),
+            PlanKpiItem(
+              label: s.arbNetDiffLabel,
+              value:
+                  '${arbRes.netDiffLyd >= 0 ? '+' : ''}${arbRes.netDiffLyd.toStringAsFixed(2)} ${s.lyd}',
+              sub: '${arbRes.netDiffPercent.toStringAsFixed(2)}%',
+              isPositive: arbRes.netDiffLyd >= 0,
+            ),
+            PlanKpiItem(
+              label: s.arbBreakEvenLabel,
+              value: '${arbRes.breakEvenRateB.toStringAsFixed(2)} ${s.lyd}',
+            ),
+          ],
+          tableTitle: '$legA ⇄ $legB',
+          headers: [
+            s.isArabic ? 'الطرف' : 'Leg',
+            s.isArabic ? 'السعر' : 'Rate',
+            s.isArabic ? 'المبلغ' : 'Amount',
+            s.isArabic ? 'الإجمالي (د.ل)' : 'Total (LYD)',
+          ],
+          rows: [
+            [
+              legA,
+              arbRes.rateA.toStringAsFixed(2),
+              arbRes.amountUsd.toStringAsFixed(0),
+              arbRes.totalALyd.toStringAsFixed(2),
+            ],
+            [
+              legB,
+              arbRes.rateB.toStringAsFixed(2),
+              arbRes.amountUsd.toStringAsFixed(0),
+              arbRes.totalBLyd.toStringAsFixed(2),
+            ],
+          ],
+        );
     }
 
     return ListView(
@@ -1035,6 +1163,20 @@ class _PlannerScreenState extends State<PlannerScreen> {
                 selected: _planType == PlanType.scenarioSim,
                 onTap: () => setState(() => _planType = PlanType.scenarioSim),
               ),
+              const SizedBox(width: 6),
+              _ToolPill(
+                label: s.toolArbitrage,
+                icon: Icons.compare_arrows_rounded,
+                selected: _planType == PlanType.arbitrage,
+                onTap: () {
+                  setState(() {
+                    _planType = PlanType.arbitrage;
+                    if (_sourceMode == PlanSourceMode.autoWallet) {
+                      _syncArbAutoRates();
+                    }
+                  });
+                },
+              ),
             ],
           ),
         ),
@@ -1047,6 +1189,8 @@ class _PlannerScreenState extends State<PlannerScreen> {
         if (_planType == PlanType.capitalRisk) _buildCapitalView(s, capRes!),
         if (_planType == PlanType.scenarioSim)
           _buildScenarioView(s, simRes!, liveSell > 0 ? liveSell : 11.75),
+        if (_planType == PlanType.arbitrage)
+          _buildArbitrageView(s, arbRes!),
 
         const SizedBox(height: 14),
 
@@ -1804,6 +1948,182 @@ class _PlannerScreenState extends State<PlannerScreen> {
                 );
               }).toList(),
             ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildArbitrageView(AppStrings s, ArbitrageResult res) {
+    final isAuto = _sourceMode == PlanSourceMode.autoWallet;
+    final legA = s.isArabic ? res.legALabelAr : res.legALabelEn;
+    final legB = s.isArabic ? res.legBLabelAr : res.legBLabelEn;
+    final netPos = res.netDiffLyd >= 0;
+    final cheaperLabel = res.cheaperToBuyIsA ? legA : legB;
+    final higherLabel = res.cheaperToBuyIsA ? legB : legA;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Card(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _ToolPill(
+                    label: s.arbPairCashCheck,
+                    icon: Icons.receipt_long_rounded,
+                    selected: _arbPair == ArbitragePair.cashVsCheck,
+                    onTap: () => setState(() {
+                      _arbPair = ArbitragePair.cashVsCheck;
+                      if (isAuto) _syncArbAutoRates();
+                    }),
+                  ),
+                  _ToolPill(
+                    label: s.arbPairCashUsdt,
+                    icon: Icons.currency_exchange_rounded,
+                    selected: _arbPair == ArbitragePair.cashVsUsdt,
+                    onTap: () => setState(() {
+                      _arbPair = ArbitragePair.cashVsUsdt;
+                      if (isAuto) _syncArbAutoRates();
+                    }),
+                  ),
+                  _ToolPill(
+                    label: s.arbPairCheckUsdt,
+                    icon: Icons.swap_horiz_rounded,
+                    selected: _arbPair == ArbitragePair.checkVsUsdt,
+                    onTap: () => setState(() {
+                      _arbPair = ArbitragePair.checkVsUsdt;
+                      if (isAuto) _syncArbAutoRates();
+                    }),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _NumField(
+                ctrl: _arbAmountCtrl,
+                label: s.arbAmountLabel,
+                onChanged: () => setState(() {}),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                children: [100, 500, 1000, 5000].map((v) {
+                  return ActionChip(
+                    label: Text('$v'),
+                    onPressed: () => setState(() {
+                      _arbAmountCtrl.text = '$v';
+                    }),
+                  );
+                }).toList(),
+              ),
+              if (!isAuto) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _NumField(
+                        ctrl: _arbRateACtrl,
+                        label: '$legA (${s.lyd})',
+                        onChanged: () => setState(() {}),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _NumField(
+                        ctrl: _arbRateBCtrl,
+                        label: '$legB (${s.lyd})',
+                        onChanged: () => setState(() {}),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 8),
+              _NumField(
+                ctrl: _feePctCtrl,
+                label: s.feePctLabel,
+                onChanged: () => setState(() {}),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        _Card(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  _KpiMini(
+                    label: '$legA (${res.rateA.toStringAsFixed(2)})',
+                    value: '${res.totalALyd.toStringAsFixed(1)} ${s.lyd}',
+                    accent: AppColors.buyGreen,
+                  ),
+                  const SizedBox(width: 8),
+                  _KpiMini(
+                    label: '$legB (${res.rateB.toStringAsFixed(2)})',
+                    value: '${res.totalBLyd.toStringAsFixed(1)} ${s.lyd}',
+                    accent: AppColors.infoBlue,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  _KpiMini(
+                    label: s.arbGrossDiffLabel,
+                    value:
+                        '${res.grossDiffLyd.toStringAsFixed(1)} ${s.lyd} (${res.grossDiffPercent.toStringAsFixed(2)}%)',
+                  ),
+                  const SizedBox(width: 8),
+                  _KpiMini(
+                    label: s.arbNetDiffLabel,
+                    value:
+                        '${netPos ? '+' : ''}${res.netDiffLyd.toStringAsFixed(1)} ${s.lyd} (${res.netDiffPercent.toStringAsFixed(2)}%)',
+                    accent: netPos ? AppColors.buyGreen : AppColors.sellRed,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  _KpiMini(
+                    label: s.arbFeeCostLabel,
+                    value: '${res.feeCostLyd.toStringAsFixed(1)} ${s.lyd}',
+                  ),
+                  const SizedBox(width: 8),
+                  _KpiMini(
+                    label: s.arbBreakEvenLabel,
+                    value: '${res.breakEvenRateB.toStringAsFixed(2)} ${s.lyd}',
+                    accent: AppColors.binanceGold,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: (netPos ? AppColors.buyGreen : AppColors.sellRed)
+                      .withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  s.isArabic
+                      ? 'الأرخص للشراء: $cheaperLabel • الأعلى للبيع/التحويل: $higherLabel'
+                      : 'Cheaper to buy: $cheaperLabel • Higher value: $higherLabel',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: netPos ? AppColors.buyGreen : AppColors.sellRed,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ],

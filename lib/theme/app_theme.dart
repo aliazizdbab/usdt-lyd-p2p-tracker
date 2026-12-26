@@ -15,6 +15,8 @@ class AppColors {
   static const sellRed = Color(0xFFF6465D);
   static const sellRedSoft = Color(0x28F6465D);
 
+  static const infoBlue = Color(0xFF3B82F6);
+
   static const textPrimary = Color(0xFFECEFF4);
   static const textSecondary = Color(0xFF8E9AAF);
   static const textMuted = Color(0xFF606D85);

@@ -38,7 +38,8 @@ class AlertEngine {
     return lyHour >= start || lyHour < end;
   }
 
-  /// Evaluates all enabled [rules] against [latest], [recentHistory], and [walletSummary].
+  /// Evaluates all enabled [rules] against [latest], [recentHistory], [walletSummary],
+  /// and optional [libyaRates] (keys: `usd_cash`, `usd_check`, `check_premium`).
   static List<AlertTriggerMatch> evaluate({
     required List<AlertRule> rules,
     required PriceSnapshot latest,
@@ -46,6 +47,7 @@ class AlertEngine {
     required WalletSummary walletSummary,
     required AppSettings settings,
     required bool isArabic,
+    Map<String, double> libyaRates = const {},
     DateTime? nowUtc,
   }) {
     final now = (nowUtc ?? DateTime.now().toUtc()).toUtc();
@@ -74,6 +76,7 @@ class AlertEngine {
         latest: latest,
         recentHistory: recentHistory,
         walletSummary: walletSummary,
+        libyaRates: libyaRates,
         isArabic: isArabic,
         nowUtc: now,
         silenced: silenced,
@@ -91,6 +94,7 @@ class AlertEngine {
     required PriceSnapshot latest,
     required List<PriceSnapshot> recentHistory,
     required WalletSummary walletSummary,
+    required Map<String, double> libyaRates,
     required bool isArabic,
     required DateTime nowUtc,
     required bool silenced,
@@ -102,7 +106,18 @@ class AlertEngine {
 
     switch (rule.category) {
       case AlertCategory.priceTarget:
-        final current = _pickPriceMetric(latest, rule.metric);
+        double? currentOpt;
+        if (rule.metric == AlertMetric.usdCash) {
+          final v = libyaRates['usd_cash'];
+          if (v != null && v > 0) currentOpt = v;
+        } else if (rule.metric == AlertMetric.usdCheck) {
+          final v = libyaRates['usd_check'];
+          if (v != null && v > 0) currentOpt = v;
+        } else {
+          currentOpt = _pickPriceMetric(latest, rule.metric);
+        }
+        if (currentOpt == null) return null;
+        final current = currentOpt;
         final hit = rule.condition == AlertCondition.above
             ? current >= rule.threshold
             : current <= rule.threshold;
@@ -161,20 +176,43 @@ class AlertEngine {
             : 'Moved $sign${delta.toStringAsFixed(2)}$unit in $win (${basePrice.toStringAsFixed(2)} → ${curPrice.toStringAsFixed(2)} $lyd)';
 
       case AlertCategory.spread:
-        final current =
-            rule.isPercent ? latest.spreadPercent : latest.spread;
+        double? currentOpt;
+        if (rule.metric == AlertMetric.checkPremium) {
+          final p = libyaRates['check_premium'];
+          if (p != null) {
+            currentOpt = p;
+          } else {
+            final c = libyaRates['usd_cash'];
+            final k = libyaRates['usd_check'];
+            if (c != null && k != null && c > 0 && k > 0) {
+              currentOpt = k - c;
+            }
+          }
+        } else if (rule.metric == AlertMetric.p2pVsCashSpread) {
+          final c = libyaRates['usd_cash'];
+          if (c != null && c > 0 && latest.buyBestPrice > 0) {
+            currentOpt = latest.buyBestPrice - c;
+          }
+        } else {
+          currentOpt = rule.isPercent ? latest.spreadPercent : latest.spread;
+        }
+        if (currentOpt == null) return null;
+        final current = currentOpt;
         final hit = rule.condition == AlertCondition.above
             ? current >= rule.threshold
             : current <= rule.threshold;
         if (!hit) return null;
 
         value = current;
-        final unit = rule.isPercent ? '%' : ' $lyd';
+        final isLibyaSpread = rule.metric == AlertMetric.checkPremium ||
+            rule.metric == AlertMetric.p2pVsCashSpread;
+        final unit = (!isLibyaSpread && rule.isPercent) ? '%' : ' $lyd';
         final op = rule.condition == AlertCondition.above ? '≥' : '≤';
-        title = isArabic ? 'تنبيه السبريد (الفرق)' : 'Spread Alert';
+        final label = _metricLabel(rule.metric, isArabic);
+        title = isArabic ? 'تنبيه فرق: $label' : 'Spread Alert: $label';
         body = isArabic
-            ? 'وصل الفرق بين الشراء والبيع إلى ${current.toStringAsFixed(2)}$unit ($op ${rule.threshold.toStringAsFixed(2)}$unit)'
-            : 'Spread reached ${current.toStringAsFixed(2)}$unit ($op ${rule.threshold.toStringAsFixed(2)}$unit)';
+            ? 'وصل $label إلى ${current.toStringAsFixed(2)}$unit ($op ${rule.threshold.toStringAsFixed(2)}$unit)'
+            : '$label reached ${current.toStringAsFixed(2)}$unit ($op ${rule.threshold.toStringAsFixed(2)}$unit)';
 
       case AlertCategory.walletPnl:
         final current = switch (rule.metric) {
@@ -269,6 +307,14 @@ class AlertEngine {
         return isArabic ? 'الموجود حالياً (د.ل)' : 'Holdings (LYD)';
       case AlertMetric.walletHoldingsPercent:
         return isArabic ? 'الموجود حالياً (%)' : 'Holdings (%)';
+      case AlertMetric.usdCash:
+        return isArabic ? 'الدولار كاش (الموازي)' : 'USD Cash (Parallel)';
+      case AlertMetric.usdCheck:
+        return isArabic ? 'الدولار صكوك' : 'USD Check';
+      case AlertMetric.checkPremium:
+        return isArabic ? 'علاوة الصكوك' : 'Check Premium';
+      case AlertMetric.p2pVsCashSpread:
+        return isArabic ? 'فارق P2P عن الكاش' : 'P2P vs Cash Spread';
     }
   }
 

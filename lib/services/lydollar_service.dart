@@ -34,6 +34,11 @@ class LydollarService {
   LydollarService({http.Client? client}) : _client = client ?? http.Client();
 
   static const String channelUrl = 'https://t.me/s/lydollar';
+  static const String almashhadCategoryUrl =
+      'https://almashhadlibya.com/category/economic-news/currency-prices/';
+  static const String dollar2dayUrl = 'https://dollar2day.com/';
+  static DateTime? _lastSecondarySyncUtc;
+
   static const Map<String, String> _headers = {
     'User-Agent':
         'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
@@ -43,8 +48,10 @@ class LydollarService {
 
   final http.Client _client;
 
-  /// Syncs cloud archive `history-data/lydollar.json` (if present) AND scrapes
-  /// latest [pages] pages directly from `https://t.me/s/lydollar`.
+  /// Syncs cloud archive `history-data/lydollar.json` (if present), scrapes
+  /// latest [pages] pages from `@lydollar`, and fetches secondary sources
+  /// (`almashhadlibya.com` + `dollar2day.com`) with outlier cross-check and
+  /// derived `check_premium`.
   Future<LydollarSyncSummary> syncRecent({
     required String githubRepo,
     int pages = 5,
@@ -92,29 +99,507 @@ class LydollarService {
       oldestId = live.oldestMsgId;
     } catch (_) {}
 
-    await db.upsertLydollarRates(allRates);
+    // 3. Secondary web sources (Almashhad + Dollar2Day).
+    final sec = await _fetchSecondarySources();
+    allRates.addAll(sec.rates);
+    allNews.addAll(sec.news);
+    _lastSecondarySyncUtc = DateTime.now().toUtc();
+
+    final validated = _filterSecondaryOutliers(allRates);
+    await db.upsertLydollarRates(validated);
     await db.upsertLydollarNews(allNews);
+    await _upsertDerivedCheckPremium(db);
 
     return LydollarSyncSummary(
-      ratesSaved: allRates.length,
+      ratesSaved: validated.length,
       newsSaved: allNews.length,
       oldestMsgId: oldestId ?? await db.getOldestLydollarMsgId(),
     );
   }
 
   /// Fast single-page sync fetching only the latest 20 posts from @lydollar.
-  /// Used for near-real-time 30s foreground polling, tab switches, and background ticks.
+  /// Secondary sources are throttled to once every 5 minutes during 30s polling.
   Future<LydollarSyncSummary> syncLatestPageOnly() async {
-    final parsed = await _scrapePages(pages: 1);
     final db = DatabaseService.instance;
-    await db.upsertLydollarRates(parsed.rates);
-    await db.upsertLydollarNews(parsed.news);
+    final parsed = await _scrapePages(pages: 1);
+    final allRates = <LydollarRatePoint>[...parsed.rates];
+    final allNews = <LydollarNewsItem>[...parsed.news];
+
+    final now = DateTime.now().toUtc();
+    final shouldFetchSecondary = _lastSecondarySyncUtc == null ||
+        now.difference(_lastSecondarySyncUtc!) >= const Duration(minutes: 5);
+    if (shouldFetchSecondary) {
+      _lastSecondarySyncUtc = now;
+      final sec = await _fetchSecondarySources();
+      allRates.addAll(sec.rates);
+      allNews.addAll(sec.news);
+    }
+
+    final validated = _filterSecondaryOutliers(allRates);
+    await db.upsertLydollarRates(validated);
+    await db.upsertLydollarNews(allNews);
+    await _upsertDerivedCheckPremium(db);
 
     return LydollarSyncSummary(
-      ratesSaved: parsed.rates.length,
-      newsSaved: parsed.news.length,
+      ratesSaved: validated.length,
+      newsSaved: allNews.length,
       oldestMsgId: parsed.oldestMsgId,
     );
+  }
+
+  Future<LydollarParseResult> _fetchSecondarySources() async {
+    final rates = <LydollarRatePoint>[];
+    final news = <LydollarNewsItem>[];
+    final results = await Future.wait([
+      fetchAlmashhadRecent(),
+      fetchDollar2DayRates(),
+    ]);
+    rates.addAll(results[0].rates);
+    news.addAll(results[0].news);
+    rates.addAll(results[1].rates);
+    return LydollarParseResult(rates: rates, news: news);
+  }
+
+  /// Rejects secondary-source `usd_cash` / `usd_check` readings outside 4..30
+  /// or deviating > 15% from a recent `@lydollar` baseline within 48h.
+  List<LydollarRatePoint> _filterSecondaryOutliers(List<LydollarRatePoint> points) {
+    final now = DateTime.now().toUtc();
+    final baselines = <String, LydollarRatePoint>{};
+    for (final p in points) {
+      if (p.source != 'lydollar') continue;
+      if (p.assetKey != 'usd_cash' && p.assetKey != 'usd_check') continue;
+      if (now.difference(p.timestampUtc).inHours > 48) continue;
+      final prev = baselines[p.assetKey];
+      if (prev == null || p.timestampUtc.isAfter(prev.timestampUtc)) {
+        baselines[p.assetKey] = p;
+      }
+    }
+
+    return points.where((p) {
+      if (p.source == 'lydollar' || p.source == 'derived') return true;
+      if (p.assetKey == 'usd_cash' || p.assetKey == 'usd_check') {
+        if (p.price < 4.0 || p.price > 30.0) return false;
+        final base = baselines[p.assetKey];
+        if (base != null && base.price > 0) {
+          final dev = (p.price - base.price).abs() / base.price;
+          if (dev > 0.15) return false;
+        }
+      }
+      return true;
+    }).toList();
+  }
+
+  Future<void> _upsertDerivedCheckPremium(DatabaseService db) async {
+    try {
+      final summaries = await db.getAllLydollarAssetSummaries();
+      LydollarAssetSummary? cash;
+      LydollarAssetSummary? check;
+      for (final s in summaries) {
+        if (s.assetKey == 'usd_cash') cash = s;
+        if (s.assetKey == 'usd_check') check = s;
+      }
+      if (cash == null || check == null) return;
+      if (cash.latestPrice <= 0 || check.latestPrice <= 0) return;
+
+      final latestTs = cash.latestUtc.isAfter(check.latestUtc)
+          ? cash.latestUtc
+          : check.latestUtc;
+      final premium =
+          double.parse((check.latestPrice - cash.latestPrice).toStringAsFixed(3));
+      final bucketId = 700000000 + (latestTs.millisecondsSinceEpoch ~/ 300000);
+      await db.upsertLydollarRates([
+        LydollarRatePoint(
+          msgId: bucketId,
+          assetKey: 'check_premium',
+          labelAr: 'علاوة الصكوك (الصك − الكاش)',
+          labelEn: 'Check Premium (Check - Cash)',
+          category: LydollarCategory.currency,
+          unit: 'LYD',
+          price: premium,
+          timestampUtc: latestTs,
+          timestampLibya: PriceSnapshot.formatLibyaTime(latestTs),
+          source: 'derived',
+        ),
+      ]);
+    } catch (_) {}
+  }
+
+  /// Fetches the top 2 currency articles from `almashhadlibya.com`.
+  Future<LydollarParseResult> fetchAlmashhadRecent() async {
+    final rates = <LydollarRatePoint>[];
+    final news = <LydollarNewsItem>[];
+    try {
+      final resp = await _client
+          .get(Uri.parse(almashhadCategoryUrl), headers: _headers)
+          .timeout(const Duration(seconds: 10));
+      if (resp.statusCode != 200) {
+        return const LydollarParseResult(rates: [], news: []);
+      }
+
+      final idMatches = RegExp(
+        r'https://almashhadlibya\.com/economic-news/currency-prices/(\d+)',
+      ).allMatches(resp.body);
+      final ids = <int>[];
+      for (final m in idMatches) {
+        final id = int.tryParse(m.group(1) ?? '');
+        if (id != null && !ids.contains(id)) {
+          ids.add(id);
+          if (ids.length >= 2) break;
+        }
+      }
+
+      final nowUtc = DateTime.now().toUtc();
+      for (final id in ids) {
+        try {
+          final url = 'https://almashhadlibya.com/economic-news/currency-prices/$id';
+          final artResp = await _client
+              .get(Uri.parse(url), headers: _headers)
+              .timeout(const Duration(seconds: 10));
+          if (artResp.statusCode != 200) continue;
+          final parsed = parseAlmashhadArticleHtml(artResp.body, id, nowUtc);
+          rates.addAll(parsed.rates);
+          news.addAll(parsed.news);
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return LydollarParseResult(rates: rates, news: news);
+  }
+
+  /// Fetches parallel & official rates from `https://dollar2day.com/`.
+  Future<LydollarParseResult> fetchDollar2DayRates() async {
+    try {
+      final resp = await _client
+          .get(Uri.parse(dollar2dayUrl), headers: _headers)
+          .timeout(const Duration(seconds: 10));
+      if (resp.statusCode != 200) {
+        return const LydollarParseResult(rates: [], news: []);
+      }
+      final rates = parseDollar2DayHtml(resp.body, DateTime.now().toUtc());
+      return LydollarParseResult(rates: rates, news: const []);
+    } catch (_) {
+      return const LydollarParseResult(rates: [], news: []);
+    }
+  }
+
+  /// Pure static parser for an Almashhad currency article HTML page.
+  static LydollarParseResult parseAlmashhadArticleHtml(
+    String html,
+    int articleId,
+    DateTime fallbackUtc,
+  ) {
+    final msgId = 900000000 + articleId;
+    final dtMatch = RegExp(
+      r'article:published_time"\s+content="([^"]+)"|datePublished"\s*:\s*"([^"]+)"',
+    ).firstMatch(html);
+    final rawDt = dtMatch?.group(1) ?? dtMatch?.group(2);
+    final tsUtc = (rawDt != null ? DateTime.tryParse(rawDt)?.toUtc() : null) ??
+        fallbackUtc.toUtc();
+    final tsLibya = PriceSnapshot.formatLibyaTime(tsUtc);
+
+    final titleMatch = RegExp(r'<h1[^>]*>(.*?)</h1>', dotAll: true).firstMatch(html);
+    final title = titleMatch != null ? _stripHtml(titleMatch.group(1) ?? '') : '';
+
+    final paragraphs = RegExp(r'<p[^>]*>(.*?)</p>', dotAll: true)
+        .allMatches(html)
+        .map((m) => _normalizeDigits(_stripHtml(m.group(1) ?? '')))
+        .where((p) => p.isNotEmpty)
+        .toList();
+
+    final fullText = paragraphs.join('\n');
+    final rates = <LydollarRatePoint>[];
+    final seen = <String>{};
+
+    void addRate(
+      String key,
+      String labelAr,
+      String labelEn,
+      LydollarCategory category,
+      String unit,
+      double price,
+      double minV,
+      double maxV,
+    ) {
+      if (seen.contains(key)) return;
+      if (price < minV || price > maxV) return;
+      seen.add(key);
+      rates.add(
+        LydollarRatePoint(
+          msgId: msgId,
+          assetKey: key,
+          labelAr: labelAr,
+          labelEn: labelEn,
+          category: category,
+          unit: unit,
+          price: double.parse(price.toStringAsFixed(4)),
+          timestampUtc: tsUtc,
+          timestampLibya: tsLibya,
+          source: 'almashhad',
+        ),
+      );
+    }
+
+    double? extractAfter(String text, String pattern) {
+      final m = RegExp(pattern).firstMatch(text);
+      if (m == null) return null;
+      return double.tryParse((m.group(1) ?? '').replaceAll(',', ''));
+    }
+
+    // Cash general
+    final cashGen = extractAfter(
+      fullText,
+      r'(\d+(?:\.\d+)?)\s*دينار\w*\s*(?:للدولار\s*)?نقد',
+    );
+    if (cashGen != null) {
+      addRate(
+        'usd_cash',
+        'الدولار كاش (الموازي)',
+        'USD Cash (Parallel)',
+        LydollarCategory.currency,
+        'LYD',
+        cashGen,
+        4.0,
+        30.0,
+      );
+    }
+
+    // Check general
+    final checkGen = extractAfter(
+      fullText,
+      r'(\d+(?:\.\d+)?)\s*دينار\w*\s*(?:عبر\s*(?:التعاملات\s*)?)?بالصكوك',
+    );
+    if (checkGen != null) {
+      addRate(
+        'usd_check',
+        'الدولار صك',
+        'USD Check',
+        LydollarCategory.currency,
+        'LYD',
+        checkGen,
+        4.0,
+        30.0,
+      );
+    }
+
+    // City cash rates
+    final tripoli = extractAfter(fullText, r'طرابلس[^.\d]{0,30}(\d{1,2}\.\d{1,3})');
+    if (tripoli != null) {
+      addRate(
+        'usd_cash_tripoli',
+        'الدولار كاش — طرابلس',
+        'USD Cash — Tripoli',
+        LydollarCategory.currency,
+        'LYD',
+        tripoli,
+        4.0,
+        30.0,
+      );
+    }
+    final benghazi = extractAfter(fullText, r'بنغازي[^.\d]{0,30}(\d{1,2}\.\d{1,3})');
+    if (benghazi != null) {
+      addRate(
+        'usd_cash_benghazi',
+        'الدولار كاش — بنغازي',
+        'USD Cash — Benghazi',
+        LydollarCategory.currency,
+        'LYD',
+        benghazi,
+        4.0,
+        30.0,
+      );
+    }
+    final zliten = extractAfter(fullText, r'زليتن[^.\d]{0,30}(\d{1,2}\.\d{1,3})');
+    if (zliten != null) {
+      addRate(
+        'usd_cash_zliten',
+        'الدولار كاش — زليتن',
+        'USD Cash — Zliten',
+        LydollarCategory.currency,
+        'LYD',
+        zliten,
+        4.0,
+        30.0,
+      );
+    }
+
+    // Bank check rates
+    final bcd = extractAfter(
+      fullText,
+      r'التجارة\s+والتنمية\s*[:\-]?\s*(\d{1,2}\.\d{1,3})',
+    );
+    if (bcd != null) {
+      addRate(
+        'usd_check_bcd',
+        'صك التجارة والتنمية',
+        'Check — BCD Bank',
+        LydollarCategory.currency,
+        'LYD',
+        bcd,
+        4.0,
+        30.0,
+      );
+    }
+    final jumhouria = extractAfter(
+      fullText,
+      r'الجمهورية\s*[:\-]?\s*(\d{1,2}\.\d{1,3})',
+    );
+    if (jumhouria != null) {
+      addRate(
+        'usd_check_jumhouria',
+        'صك مصرف الجمهورية',
+        'Check — Jumhouria Bank',
+        LydollarCategory.currency,
+        'LYD',
+        jumhouria,
+        4.0,
+        30.0,
+      );
+    }
+    final wahda = extractAfter(
+      fullText,
+      r'الوحدة\s*[:\-]?\s*(\d{1,2}\.\d{1,3})',
+    );
+    if (wahda != null) {
+      addRate(
+        'usd_check_wahda',
+        'صك مصرف الوحدة',
+        'Check — Wahda Bank',
+        LydollarCategory.currency,
+        'LYD',
+        wahda,
+        4.0,
+        30.0,
+      );
+    }
+
+    // If general usd_cash / usd_check weren't explicitly stated, use city/bank mean
+    if (!seen.contains('usd_cash') && tripoli != null) {
+      addRate(
+        'usd_cash',
+        'الدولار كاش (الموازي)',
+        'USD Cash (Parallel)',
+        LydollarCategory.currency,
+        'LYD',
+        tripoli,
+        4.0,
+        30.0,
+      );
+    }
+    if (!seen.contains('usd_check')) {
+      final bankVals = [bcd, jumhouria, wahda].whereType<double>().toList();
+      if (bankVals.isNotEmpty) {
+        final avgCheck = bankVals.reduce((a, b) => a + b) / bankVals.length;
+        addRate(
+          'usd_check',
+          'الدولار صك',
+          'USD Check',
+          LydollarCategory.currency,
+          'LYD',
+          avgCheck,
+          4.0,
+          30.0,
+        );
+      }
+    }
+
+    final newsList = <LydollarNewsItem>[];
+    if (title.isNotEmpty) {
+      final summary = paragraphs
+          .firstWhere(
+            (p) => p.length > 40 && !p.contains('امساكية') && !p.contains('adsbygoogle'),
+            orElse: () => '',
+          );
+      newsList.add(
+        LydollarNewsItem(
+          msgId: msgId,
+          timestampUtc: tsUtc,
+          timestampLibya: tsLibya,
+          title: title.length > 140 ? '${title.substring(0, 140)}…' : title,
+          body: summary.length > 320 ? '${summary.substring(0, 320)}…' : summary,
+          articleUrl:
+              'https://almashhadlibya.com/economic-news/currency-prices/$articleId',
+        ),
+      );
+    }
+
+    return LydollarParseResult(rates: rates, news: newsList);
+  }
+
+  /// Pure static parser for `https://dollar2day.com/` HTML tables.
+  static List<LydollarRatePoint> parseDollar2DayHtml(
+    String html,
+    DateTime nowUtc,
+  ) {
+    final tsUtc = nowUtc.toUtc();
+    final tsLibya = PriceSnapshot.formatLibyaTime(tsUtc);
+    final msgId = 800000000 + (tsUtc.millisecondsSinceEpoch ~/ 3600000);
+    final out = <LydollarRatePoint>[];
+    final seen = <String>{};
+
+    final tables = RegExp(r'<table[^>]*>(.*?)</table>', dotAll: true)
+        .allMatches(html)
+        .map((m) => m.group(1) ?? '')
+        .toList();
+    if (tables.isEmpty) return out;
+
+    // Prefer the wider comparison table (>= 4 columns) if present.
+    final targetTable = tables.length >= 2 ? tables[1] : tables.first;
+    final rows = RegExp(r'<tr[^>]*>(.*?)</tr>', dotAll: true).allMatches(targetTable);
+
+    final numRe = RegExp(r'(\d+(?:\.\d+)?)');
+    for (final r in rows) {
+      final cells = RegExp(r'<t[dh][^>]*>(.*?)</t[dh]>', dotAll: true)
+          .allMatches(r.group(1) ?? '')
+          .map((c) => _normalizeDigits(_stripHtml(c.group(1) ?? '')))
+          .toList();
+      if (cells.length < 2) continue;
+      final name = cells[0];
+      final parMatch = numRe.firstMatch(cells[1]);
+      if (parMatch == null) continue;
+      final parPrice = double.tryParse(parMatch.group(1)!);
+      if (parPrice == null || parPrice <= 0) continue;
+
+      void add(String key, String ar, String en, LydollarCategory cat, double v, double minV, double maxV) {
+        if (seen.contains(key) || v < minV || v > maxV) return;
+        seen.add(key);
+        out.add(
+          LydollarRatePoint(
+            msgId: msgId,
+            assetKey: key,
+            labelAr: ar,
+            labelEn: en,
+            category: cat,
+            unit: 'LYD',
+            price: v,
+            timestampUtc: tsUtc,
+            timestampLibya: tsLibya,
+            source: 'dollar2day',
+          ),
+        );
+      }
+
+      if (name.contains('الدولار')) {
+        add('usd_cash', 'الدولار كاش (الموازي)', 'USD Cash (Parallel)', LydollarCategory.currency, parPrice, 4.0, 30.0);
+        if (cells.length >= 3) {
+          final offMatch = numRe.firstMatch(cells[2]);
+          final offPrice = offMatch != null ? double.tryParse(offMatch.group(1)!) : null;
+          if (offPrice != null) {
+            add('cbl_sell', 'الرسمي المركزي (بيع)', 'CBL Official (Sell)', LydollarCategory.official, offPrice, 3.0, 15.0);
+          }
+        }
+      } else if (name.contains('اليورو')) {
+        add('eur', 'اليورو', 'Euro (EUR)', LydollarCategory.currency, parPrice, 4.0, 35.0);
+      } else if (name.contains('الإسترليني') || name.contains('الاسترليني')) {
+        add('gbp', 'الجنيه الإسترليني', 'British Pound (GBP)', LydollarCategory.currency, parPrice, 5.0, 40.0);
+      } else if (name.contains('التونسي')) {
+        add('tnd', 'الدينار التونسي', 'Tunisian Dinar', LydollarCategory.currency, parPrice, 0.5, 15.0);
+      } else if (name.contains('السعودي')) {
+        add('sar', 'الريال السعودي', 'Saudi Riyal (SAR)', LydollarCategory.currency, parPrice, 0.5, 15.0);
+      } else if (name.contains('الليرة') || name.contains('التركية')) {
+        add('try_lira', 'الليرة التركية', 'Turkish Lira', LydollarCategory.currency, parPrice, 0.01, 10.0);
+      }
+    }
+
+    return out;
   }
 
   /// Paginates backwards from [beforeMsgId] to load older history into SQLite.

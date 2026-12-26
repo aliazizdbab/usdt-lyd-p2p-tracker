@@ -13,6 +13,10 @@ enum AlertMetric {
   walletTotalPercent,
   walletHoldingsLyd,
   walletHoldingsPercent,
+  usdCash,
+  usdCheck,
+  checkPremium,
+  p2pVsCashSpread,
 }
 
 enum AlertCondition { above, below, moveUp, moveDown, moveAny }

@@ -446,4 +446,37 @@ class AppStrings {
   String get pointsLabel => isArabic ? 'قراءة' : 'pts';
   String get historyTableTitle =>
       isArabic ? 'السجل التاريخي للقراءات' : 'Historical Readings';
+
+  // v2.4.0 Multi-Source & Triangular Market Index
+  String get triangularIndexTitle =>
+      isArabic ? 'مؤشر السوق المثلث' : 'Triangular Market Index';
+  String get tapPremiumForChart =>
+      isArabic ? 'اضغط على العلاوة للشارت' : 'Tap premium for chart';
+  String get triCashLabel => isArabic ? 'الدولار كاش' : 'USD Cash';
+  String get triCheckLabel => isArabic ? 'الدولار صكوك' : 'USD Check';
+  String get triUsdtLabel => 'USDT P2P';
+  String get triCheckPremiumLabel =>
+      isArabic ? 'علاوة الصكوك' : 'Check Premium';
+  String get triP2pVsCashLabel =>
+      isArabic ? 'فارق P2P عن الكاش' : 'P2P vs Cash';
+  String get triParallelVsOfficialLabel =>
+      isArabic ? 'فجوة الموازي عن الرسمي' : 'Parallel vs Official Gap';
+  String get toolArbitrage =>
+      isArabic ? 'كاش/صك/USDT' : 'Cash/Check/USDT';
+  String get arbPairCashCheck =>
+      isArabic ? 'كاش ⇄ صكوك' : 'Cash ⇄ Check';
+  String get arbPairCashUsdt =>
+      isArabic ? 'كاش ⇄ USDT' : 'Cash ⇄ USDT';
+  String get arbPairCheckUsdt =>
+      isArabic ? 'صكوك ⇄ USDT' : 'Check ⇄ USDT';
+  String get arbAmountLabel =>
+      isArabic ? 'المبلغ (USD / USDT)' : 'Amount (USD / USDT)';
+  String get arbGrossDiffLabel =>
+      isArabic ? 'الفرق الإجمالي' : 'Gross Diff';
+  String get arbNetDiffLabel =>
+      isArabic ? 'صافي الفرق / الربح' : 'Net Profit / Diff';
+  String get arbFeeCostLabel =>
+      isArabic ? 'تكلفة العمولات' : 'Fees Cost';
+  String get arbBreakEvenLabel =>
+      isArabic ? 'نقطة التعادل' : 'Break-Even Rate';
 }

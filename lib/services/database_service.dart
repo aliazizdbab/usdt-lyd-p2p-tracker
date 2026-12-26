@@ -32,7 +32,7 @@ class DatabaseService {
 
     _db = await openDatabase(
       fullPath,
-      version: 5,
+      version: 6,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE $_tableName (
@@ -69,6 +69,13 @@ class DatabaseService {
         }
         if (oldVersion < 5) {
           await _createLydollarTables(db);
+        }
+        if (oldVersion < 6) {
+          try {
+            await db.execute(
+              "ALTER TABLE $_lydollarRatesTable ADD COLUMN source TEXT NOT NULL DEFAULT 'lydollar'",
+            );
+          } catch (_) {}
         }
       },
     );
@@ -157,6 +164,7 @@ class DatabaseService {
         price REAL NOT NULL,
         timestamp_utc TEXT NOT NULL,
         timestamp_libya TEXT NOT NULL,
+        source TEXT NOT NULL DEFAULT 'lydollar',
         UNIQUE(msg_id, asset_key)
       )
     ''');
@@ -665,6 +673,7 @@ class DatabaseService {
           sparkline: sparkline,
           change24hPercent: chg24,
           change7dPercent: chg7d,
+          latestSource: latest.source,
         ),
       );
     });
@@ -682,7 +691,7 @@ class DatabaseService {
   Future<int?> getOldestLydollarMsgId() async {
     final db = await database;
     final res = await db.rawQuery(
-      'SELECT MIN(msg_id) AS m FROM $_lydollarRatesTable',
+      "SELECT MIN(msg_id) AS m FROM $_lydollarRatesTable WHERE source = 'lydollar'",
     );
     return Sqflite.firstIntValue(res);
   }

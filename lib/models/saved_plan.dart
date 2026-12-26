@@ -1,4 +1,4 @@
-enum PlanType { dcaBuy, takeProfitLadder, capitalRisk, scenarioSim }
+enum PlanType { dcaBuy, takeProfitLadder, capitalRisk, scenarioSim, arbitrage }
 
 enum PlanSourceMode { autoWallet, manualExternal }
 

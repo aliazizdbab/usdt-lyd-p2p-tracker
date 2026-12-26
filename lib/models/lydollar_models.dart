@@ -14,6 +14,7 @@ class LydollarRatePoint {
     required this.price,
     required this.timestampUtc,
     required this.timestampLibya,
+    this.source = 'lydollar',
   });
 
   final int? id;
@@ -26,6 +27,22 @@ class LydollarRatePoint {
   final double price;
   final DateTime timestampUtc;
   final String timestampLibya;
+  final String source;
+
+  static String sourceLabel(String source, {required bool isArabic}) {
+    switch (source) {
+      case 'lydollar':
+        return '@lydollar';
+      case 'almashhad':
+        return isArabic ? 'المشهد الليبي' : 'Almashhad';
+      case 'dollar2day':
+        return 'Dollar2Day';
+      case 'derived':
+        return isArabic ? 'مؤشر محسوب' : 'Derived';
+      default:
+        return source;
+    }
+  }
 
   String labelFor({required bool isArabic}) => isArabic ? labelAr : labelEn;
 
@@ -40,6 +57,7 @@ class LydollarRatePoint {
         'price': price,
         'timestamp_utc': timestampUtc.toIso8601String(),
         'timestamp_libya': timestampLibya,
+        'source': source,
       };
 
   Map<String, dynamic> toJson() => {
@@ -52,6 +70,7 @@ class LydollarRatePoint {
         'price': price,
         'timestamp_utc': timestampUtc.toIso8601String(),
         'timestamp_libya': timestampLibya,
+        'source': source,
       };
 
   factory LydollarRatePoint.fromMap(Map<String, Object?> map) {
@@ -75,6 +94,7 @@ class LydollarRatePoint {
       timestampUtc: parsedUtc,
       timestampLibya: (map['timestamp_libya'] as String?) ??
           PriceSnapshot.formatLibyaTime(parsedUtc),
+      source: (map['source'] as String?) ?? 'lydollar',
     );
   }
 }
@@ -94,6 +114,7 @@ class LydollarAssetSummary {
     required this.sparkline,
     this.change24hPercent,
     this.change7dPercent,
+    this.latestSource = 'lydollar',
   });
 
   final String assetKey;
@@ -109,6 +130,7 @@ class LydollarAssetSummary {
   final List<double> sparkline;
   final double? change24hPercent;
   final double? change7dPercent;
+  final String latestSource;
 
   String labelFor({required bool isArabic}) => isArabic ? labelAr : labelEn;
 
@@ -170,11 +192,19 @@ class LydollarCanonicalOrder {
   static const List<String> keys = [
     'usd_cash',
     'usd_check',
+    'check_premium',
+    'usd_cash_tripoli',
+    'usd_cash_benghazi',
+    'usd_cash_zliten',
+    'usd_check_bcd',
+    'usd_check_jumhouria',
+    'usd_check_wahda',
     'usd_turkey',
     'cbl_sell',
     'cbl_buy',
     'eur',
     'gbp',
+    'sar',
     'tnd',
     'egp',
     'try_lira',

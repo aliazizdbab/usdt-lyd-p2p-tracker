@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/lydollar_models.dart';
+import '../models/price_snapshot.dart';
 import '../theme/app_theme.dart';
 import 'asset_detail_chart_screen.dart';
 
@@ -15,6 +16,7 @@ class LibyaPricesScreen extends StatefulWidget {
     required this.isSyncing,
     required this.onRefresh,
     required this.onLoadOlder,
+    this.latestP2pSnapshot,
   });
 
   final AppStrings strings;
@@ -22,6 +24,7 @@ class LibyaPricesScreen extends StatefulWidget {
   final bool isSyncing;
   final Future<void> Function() onRefresh;
   final Future<int> Function() onLoadOlder;
+  final PriceSnapshot? latestP2pSnapshot;
 
   @override
   State<LibyaPricesScreen> createState() => _LibyaPricesScreenState();
@@ -84,6 +87,13 @@ class _LibyaPricesScreenState extends State<LibyaPricesScreen> {
             ],
           ),
           const SizedBox(height: 10),
+
+          _TriangularIndexCard(
+            strings: s,
+            summaries: widget.summaries,
+            latestP2pSnapshot: widget.latestP2pSnapshot,
+          ),
+          const SizedBox(height: 12),
 
           // Category chips
           SingleChildScrollView(
@@ -149,7 +159,7 @@ class _LibyaPricesScreenState extends State<LibyaPricesScreen> {
                 crossAxisCount: 2,
                 mainAxisSpacing: 10,
                 crossAxisSpacing: 10,
-                childAspectRatio: 1.08,
+                childAspectRatio: 1.00,
               ),
               itemCount: filtered.length,
               itemBuilder: (_, idx) {
@@ -307,13 +317,38 @@ class _PriceCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
+                Flexible(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceElevated,
+                      borderRadius: BorderRadius.circular(5),
+                      border: Border.all(
+                        color: AppColors.border.withValues(alpha: 0.7),
+                      ),
+                    ),
+                    child: Text(
+                      LydollarRatePoint.sourceLabel(
+                        summary.latestSource,
+                        isArabic: strings.isArabic,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 8.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
                 Text(
                   shortTime,
-                  style: const TextStyle(fontSize: 9.5, color: AppColors.textMuted),
-                ),
-                Text(
-                  '${summary.pointCount} ${strings.pointsLabel}',
-                  style: const TextStyle(fontSize: 9.5, color: AppColors.textMuted),
+                  style: const TextStyle(fontSize: 9.0, color: AppColors.textMuted),
                 ),
               ],
             ),
@@ -371,6 +406,324 @@ class _SparklinePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _SparklinePainter oldDelegate) =>
       oldDelegate.values != values || oldDelegate.color != color;
+}
+
+class _TriangularIndexCard extends StatelessWidget {
+  const _TriangularIndexCard({
+    required this.strings,
+    required this.summaries,
+    required this.latestP2pSnapshot,
+  });
+
+  final AppStrings strings;
+  final List<LydollarAssetSummary> summaries;
+  final PriceSnapshot? latestP2pSnapshot;
+
+  LydollarAssetSummary? _find(String key) {
+    for (final s in summaries) {
+      if (s.assetKey == key) return s;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cash = _find('usd_cash');
+    final check = _find('usd_check');
+    final premiumSummary = _find('check_premium');
+    final cblSell = _find('cbl_sell');
+    final p2pBuy = latestP2pSnapshot?.buyBestPrice;
+
+    final cashV = cash?.latestPrice;
+    final checkV = check?.latestPrice;
+    final cblV = cblSell?.latestPrice;
+
+    final checkPremium = (cashV != null && checkV != null && cashV > 0)
+        ? (checkV - cashV)
+        : premiumSummary?.latestPrice;
+    final checkPremiumPct =
+        (checkPremium != null && cashV != null && cashV > 0)
+            ? (checkPremium / cashV) * 100.0
+            : null;
+
+    final p2pDiff = (p2pBuy != null && cashV != null && cashV > 0)
+        ? (p2pBuy - cashV)
+        : null;
+    final p2pDiffPct = (p2pDiff != null && cashV != null && cashV > 0)
+        ? (p2pDiff / cashV) * 100.0
+        : null;
+
+    final officialGap = (cashV != null && cblV != null && cblV > 0)
+        ? (cashV - cblV)
+        : null;
+    final officialGapPct = (officialGap != null && cblV != null && cblV > 0)
+        ? (officialGap / cblV) * 100.0
+        : null;
+
+    final ar = strings.isArabic;
+    final lyd = ar ? 'د.ل' : 'LYD';
+
+    String fmtRate(double? v) => v == null ? '--' : v.toStringAsFixed(2);
+    String fmtSpread(double? v, double? pct) {
+      if (v == null) return '--';
+      final sign = v >= 0 ? '+' : '';
+      final pctStr = pct == null ? '' : ' ($sign${pct.toStringAsFixed(1)}%)';
+      return '$sign${v.toStringAsFixed(2)} $lyd$pctStr';
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: AppColors.binanceGold.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.hub_rounded,
+                size: 16,
+                color: AppColors.binanceGold,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  strings.triangularIndexTitle,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              if (premiumSummary != null)
+                Text(
+                  strings.tapPremiumForChart,
+                  style: const TextStyle(
+                    fontSize: 9.5,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _TriTile(
+                  label: strings.triCashLabel,
+                  value: fmtRate(cashV),
+                  unit: lyd,
+                  color: AppColors.buyGreen,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _TriTile(
+                  label: strings.triCheckLabel,
+                  value: fmtRate(checkV),
+                  unit: lyd,
+                  color: AppColors.infoBlue,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _TriTile(
+                  label: strings.triUsdtLabel,
+                  value: fmtRate(p2pBuy),
+                  unit: lyd,
+                  color: AppColors.binanceGold,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: premiumSummary == null
+                      ? null
+                      : () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => AssetDetailChartScreen(
+                                strings: strings,
+                                summary: premiumSummary,
+                              ),
+                            ),
+                          );
+                        },
+                  child: _SpreadPill(
+                    label: strings.triCheckPremiumLabel,
+                    value: fmtSpread(checkPremium, checkPremiumPct),
+                    accent: AppColors.infoBlue,
+                    clickable: premiumSummary != null,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _SpreadPill(
+                  label: strings.triP2pVsCashLabel,
+                  value: fmtSpread(p2pDiff, p2pDiffPct),
+                  accent: AppColors.binanceGold,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          _SpreadPill(
+            label: strings.triParallelVsOfficialLabel,
+            value: fmtSpread(officialGap, officialGapPct),
+            accent: AppColors.sellRed,
+            fullWidth: true,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TriTile extends StatelessWidget {
+  const _TriTile({
+    required this.label,
+    required this.value,
+    required this.unit,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final String unit;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceElevated,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Flexible(
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                    color: color,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 2),
+              Text(
+                unit,
+                style: const TextStyle(
+                  fontSize: 9,
+                  color: AppColors.textMuted,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SpreadPill extends StatelessWidget {
+  const _SpreadPill({
+    required this.label,
+    required this.value,
+    required this.accent,
+    this.clickable = false,
+    this.fullWidth = false,
+  });
+
+  final String label;
+  final String value;
+  final Color accent;
+  final bool clickable;
+  final bool fullWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: fullWidth ? double.infinity : null,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: accent.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: accent,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (clickable)
+            Icon(Icons.show_chart_rounded, size: 15, color: accent),
+        ],
+      ),
+    );
+  }
 }
 
 class _CatChip extends StatelessWidget {

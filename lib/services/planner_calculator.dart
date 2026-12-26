@@ -204,6 +204,50 @@ class ScenarioSimResult {
   final List<ScenarioPoint> table;
 }
 
+// ==================== 6. CASH / CHECK / USDT ARBITRAGE ====================
+
+enum ArbitragePair { cashVsCheck, cashVsUsdt, checkVsUsdt }
+
+class ArbitrageResult {
+  const ArbitrageResult({
+    required this.pair,
+    required this.amountUsd,
+    required this.legALabelAr,
+    required this.legALabelEn,
+    required this.legBLabelAr,
+    required this.legBLabelEn,
+    required this.rateA,
+    required this.rateB,
+    required this.totalALyd,
+    required this.totalBLyd,
+    required this.grossDiffLyd,
+    required this.grossDiffPercent,
+    required this.feeCostLyd,
+    required this.netDiffLyd,
+    required this.netDiffPercent,
+    required this.breakEvenRateB,
+    required this.cheaperToBuyIsA,
+  });
+
+  final ArbitragePair pair;
+  final double amountUsd;
+  final String legALabelAr;
+  final String legALabelEn;
+  final String legBLabelAr;
+  final String legBLabelEn;
+  final double rateA;
+  final double rateB;
+  final double totalALyd;
+  final double totalBLyd;
+  final double grossDiffLyd;
+  final double grossDiffPercent;
+  final double feeCostLyd;
+  final double netDiffLyd;
+  final double netDiffPercent;
+  final double breakEvenRateB;
+  final bool cheaperToBuyIsA;
+}
+
 // ==================== CALCULATOR ====================
 
 class PlannerCalculator {
@@ -517,5 +561,72 @@ class PlannerCalculator {
         .toList();
 
     return ScenarioSimResult(selected: selected, table: table);
+  }
+
+  static ArbitrageResult calculateArbitrage({
+    required ArbitragePair pair,
+    required double amountUsd,
+    required double rateA,
+    required double rateB,
+    double feePercent = 0.0,
+  }) {
+    final safeAmt = math.max(0.0, amountUsd);
+    final safeA = math.max(0.0, rateA);
+    final safeB = math.max(0.0, rateB);
+    final feeFrac = feePercent.clamp(0.0, 20.0) / 100.0;
+
+    final (arA, enA, arB, enB) = switch (pair) {
+      ArbitragePair.cashVsCheck => (
+          'الدولار كاش',
+          'USD Cash',
+          'الدولار صكوك',
+          'USD Check',
+        ),
+      ArbitragePair.cashVsUsdt => (
+          'الدولار كاش',
+          'USD Cash',
+          'USDT P2P',
+          'USDT P2P',
+        ),
+      ArbitragePair.checkVsUsdt => (
+          'الدولار صكوك',
+          'USD Check',
+          'USDT P2P',
+          'USDT P2P',
+        ),
+    };
+
+    final totalA = safeAmt * safeA;
+    final totalB = safeAmt * safeB;
+    final cheaperIsA = safeA <= safeB;
+    final buyTotal = math.min(totalA, totalB);
+    final sellTotal = math.max(totalA, totalB);
+    final grossDiff = sellTotal - buyTotal;
+    final grossPct = buyTotal > 0 ? (grossDiff / buyTotal) * 100.0 : 0.0;
+
+    final feeCost = (buyTotal + sellTotal) * (feeFrac / 2.0);
+    final netDiff = grossDiff - feeCost;
+    final netPct = buyTotal > 0 ? (netDiff / buyTotal) * 100.0 : 0.0;
+    final breakEvenB = safeA > 0 ? safeA * (1.0 + feeFrac) : 0.0;
+
+    return ArbitrageResult(
+      pair: pair,
+      amountUsd: safeAmt,
+      legALabelAr: arA,
+      legALabelEn: enA,
+      legBLabelAr: arB,
+      legBLabelEn: enB,
+      rateA: safeA,
+      rateB: safeB,
+      totalALyd: totalA,
+      totalBLyd: totalB,
+      grossDiffLyd: grossDiff,
+      grossDiffPercent: grossPct,
+      feeCostLyd: feeCost,
+      netDiffLyd: netDiff,
+      netDiffPercent: netPct,
+      breakEvenRateB: breakEvenB,
+      cheaperToBuyIsA: cheaperIsA,
+    );
   }
 }
