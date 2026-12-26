@@ -4,6 +4,8 @@ enum TimeframeFilter { h1, h24, d7, d30, all }
 
 enum PriceMetricMode { best, avg5 }
 
+enum ChartViewMode { classic, tradingView }
+
 class AppSettings {
   const AppSettings({
     this.intervalMinutes = 5,
@@ -11,6 +13,7 @@ class AppSettings {
     this.filterOutliers = true,
     this.autoCheckUpdates = true,
     this.githubRepo = defaultGithubRepo,
+    this.chartViewMode = ChartViewMode.classic,
   });
 
   static const String defaultGithubRepo = 'aliazizdbab/usdt-lyd-p2p-tracker';
@@ -21,6 +24,7 @@ class AppSettings {
   final bool filterOutliers;
   final bool autoCheckUpdates;
   final String githubRepo;
+  final ChartViewMode chartViewMode;
 
   bool get isArabic => languageCode == 'ar';
 
@@ -30,6 +34,7 @@ class AppSettings {
     bool? filterOutliers,
     bool? autoCheckUpdates,
     String? githubRepo,
+    ChartViewMode? chartViewMode,
   }) =>
       AppSettings(
         intervalMinutes: intervalMinutes ?? this.intervalMinutes,
@@ -37,6 +42,7 @@ class AppSettings {
         filterOutliers: filterOutliers ?? this.filterOutliers,
         autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
         githubRepo: githubRepo ?? this.githubRepo,
+        chartViewMode: chartViewMode ?? this.chartViewMode,
       );
 
   static const _kInterval = 'interval_minutes';
@@ -44,15 +50,21 @@ class AppSettings {
   static const _kFilterOutliers = 'filter_outliers';
   static const _kAutoCheckUpdates = 'auto_check_updates';
   static const _kGithubRepo = 'github_repo';
+  static const _kChartViewMode = 'chart_view_mode';
 
   static Future<AppSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
+    final rawMode = prefs.getString(_kChartViewMode);
+    final mode = rawMode == 'tradingview'
+        ? ChartViewMode.tradingView
+        : ChartViewMode.classic;
     return AppSettings(
       intervalMinutes: prefs.getInt(_kInterval) ?? 5,
       languageCode: prefs.getString(_kLanguage) ?? 'ar',
       filterOutliers: prefs.getBool(_kFilterOutliers) ?? true,
       autoCheckUpdates: prefs.getBool(_kAutoCheckUpdates) ?? true,
       githubRepo: prefs.getString(_kGithubRepo) ?? defaultGithubRepo,
+      chartViewMode: mode,
     );
   }
 
@@ -63,5 +75,9 @@ class AppSettings {
     await prefs.setBool(_kFilterOutliers, filterOutliers);
     await prefs.setBool(_kAutoCheckUpdates, autoCheckUpdates);
     await prefs.setString(_kGithubRepo, githubRepo);
+    await prefs.setString(
+      _kChartViewMode,
+      chartViewMode == ChartViewMode.tradingView ? 'tradingview' : 'classic',
+    );
   }
 }

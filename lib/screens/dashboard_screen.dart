@@ -17,6 +17,8 @@ import '../widgets/history_table.dart';
 import '../widgets/price_chart_card.dart';
 import '../widgets/settings_sheet.dart';
 import '../widgets/summary_cards.dart';
+import '../widgets/tradingview_chart_card.dart';
+import 'tradingview_fullscreen_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
@@ -49,13 +51,16 @@ class _DashboardScreenState extends State<DashboardScreen>
   PriceSnapshot? _latest;
   List<PriceSnapshot> _buyHistory = const [];
   List<PriceSnapshot> _sellHistory = const [];
+  List<PriceSnapshot> _tvHistory = const [];
   List<PriceSnapshot> _recent = const [];
   int _totalCount = 0;
 
   TimeframeFilter _buyTimeframe = TimeframeFilter.h24;
   TimeframeFilter _sellTimeframe = TimeframeFilter.h24;
+  TimeframeFilter _tvTimeframe = TimeframeFilter.h24;
   PriceMetricMode _buyMetric = PriceMetricMode.best;
   PriceMetricMode _sellMetric = PriceMetricMode.best;
+  PriceMetricMode _tvMetric = PriceMetricMode.best;
 
   bool _isRefreshing = false;
   bool _initialLoaded = false;
@@ -157,6 +162,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       _db.getLatestSnapshot(),
       _db.getSnapshots(timeframe: _buyTimeframe),
       _db.getSnapshots(timeframe: _sellTimeframe),
+      _db.getSnapshots(timeframe: _tvTimeframe),
       _db.getRecentSnapshots(limit: 20),
       _db.getCount(),
     ]);
@@ -166,8 +172,9 @@ class _DashboardScreenState extends State<DashboardScreen>
       _latest = results[0] as PriceSnapshot?;
       _buyHistory = results[1] as List<PriceSnapshot>;
       _sellHistory = results[2] as List<PriceSnapshot>;
-      _recent = results[3] as List<PriceSnapshot>;
-      _totalCount = results[4] as int;
+      _tvHistory = results[3] as List<PriceSnapshot>;
+      _recent = results[4] as List<PriceSnapshot>;
+      _totalCount = results[5] as int;
     });
   }
 
@@ -581,39 +588,78 @@ class _DashboardScreenState extends State<DashboardScreen>
                     onRefresh: () => _syncAll(includeCloudHistory: true),
                   ),
                   const SizedBox(height: 16),
-                  PriceChartCard(
+                  _ChartModeSwitcher(
                     strings: s,
-                    title: s.buyChartTitle,
-                    subtitle: s.buyChartSubtitle,
-                    accentColor: AppColors.buyGreen,
-                    snapshots: _buyHistory,
-                    isBuyChart: true,
-                    timeframe: _buyTimeframe,
-                    metricMode: _buyMetric,
-                    onTimeframeChanged: (tf) async {
-                      setState(() => _buyTimeframe = tf);
-                      final rows = await _db.getSnapshots(timeframe: tf);
-                      if (mounted) setState(() => _buyHistory = rows);
+                    mode: _settings.chartViewMode,
+                    onChanged: (nextMode) {
+                      _applySettings(_settings.copyWith(chartViewMode: nextMode));
                     },
-                    onMetricModeChanged: (m) => setState(() => _buyMetric = m),
                   ),
-                  const SizedBox(height: 16),
-                  PriceChartCard(
-                    strings: s,
-                    title: s.sellChartTitle,
-                    subtitle: s.sellChartSubtitle,
-                    accentColor: AppColors.sellRed,
-                    snapshots: _sellHistory,
-                    isBuyChart: false,
-                    timeframe: _sellTimeframe,
-                    metricMode: _sellMetric,
-                    onTimeframeChanged: (tf) async {
-                      setState(() => _sellTimeframe = tf);
-                      final rows = await _db.getSnapshots(timeframe: tf);
-                      if (mounted) setState(() => _sellHistory = rows);
-                    },
-                    onMetricModeChanged: (m) => setState(() => _sellMetric = m),
-                  ),
+                  const SizedBox(height: 14),
+                  if (_settings.chartViewMode == ChartViewMode.tradingView)
+                    TradingViewChartCard(
+                      strings: s,
+                      snapshots: _tvHistory,
+                      timeframe: _tvTimeframe,
+                      metricMode: _tvMetric,
+                      onTimeframeChanged: (tf) async {
+                        setState(() => _tvTimeframe = tf);
+                        final rows = await _db.getSnapshots(timeframe: tf);
+                        if (mounted) setState(() => _tvHistory = rows);
+                      },
+                      onMetricModeChanged: (m) => setState(() => _tvMetric = m),
+                      onOpenFullscreen: (side, style, showEma, showSpread) {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => TradingViewFullscreenScreen(
+                              strings: s,
+                              initialSnapshots: _tvHistory,
+                              initialTimeframe: _tvTimeframe,
+                              initialMetricMode: _tvMetric,
+                              initialSide: side,
+                              initialStyle: style,
+                              initialShowEma: showEma,
+                              initialShowSpread: showSpread,
+                            ),
+                          ),
+                        );
+                      },
+                    )
+                  else ...[
+                    PriceChartCard(
+                      strings: s,
+                      title: s.buyChartTitle,
+                      subtitle: s.buyChartSubtitle,
+                      accentColor: AppColors.buyGreen,
+                      snapshots: _buyHistory,
+                      isBuyChart: true,
+                      timeframe: _buyTimeframe,
+                      metricMode: _buyMetric,
+                      onTimeframeChanged: (tf) async {
+                        setState(() => _buyTimeframe = tf);
+                        final rows = await _db.getSnapshots(timeframe: tf);
+                        if (mounted) setState(() => _buyHistory = rows);
+                      },
+                      onMetricModeChanged: (m) => setState(() => _buyMetric = m),
+                    ),
+                    const SizedBox(height: 16),
+                    PriceChartCard(
+                      strings: s,
+                      title: s.sellChartTitle,
+                      subtitle: s.sellChartSubtitle,
+                      accentColor: AppColors.sellRed,
+                      snapshots: _sellHistory,
+                      isBuyChart: false,
+                      timeframe: _sellTimeframe,
+                      metricMode: _sellMetric,
+                      onTimeframeChanged: (tf) async {
+                        setState(() => _sellTimeframe = tf);
+                        final rows = await _db.getSnapshots(timeframe: tf);
+                        if (mounted) setState(() => _sellHistory = rows);
+                      },
+                      onMetricModeChanged: (m) => setState(() => _sellMetric = m),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   HistoryTable(
                     strings: s,
@@ -624,6 +670,118 @@ class _DashboardScreenState extends State<DashboardScreen>
                 ],
               ),
             ),
+    );
+  }
+}
+
+class _ChartModeSwitcher extends StatelessWidget {
+  const _ChartModeSwitcher({
+    required this.strings,
+    required this.mode,
+    required this.onChanged,
+  });
+
+  final AppStrings strings;
+  final ChartViewMode mode;
+  final ValueChanged<ChartViewMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final isTv = mode == ChartViewMode.tradingView;
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _ModeTab(
+              label: strings.chartModeClassic,
+              icon: Icons.show_chart_rounded,
+              selected: !isTv,
+              onTap: () => onChanged(ChartViewMode.classic),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: _ModeTab(
+              label: strings.chartModeTradingView,
+              icon: Icons.candlestick_chart_rounded,
+              selected: isTv,
+              accentGold: true,
+              onTap: () => onChanged(ChartViewMode.tradingView),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModeTab extends StatelessWidget {
+  const _ModeTab({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+    this.accentGold = false,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+  final bool accentGold;
+
+  @override
+  Widget build(BuildContext context) {
+    final activeBg = accentGold
+        ? AppColors.binanceGold
+        : AppColors.surfaceElevated;
+    final activeFg = accentGold
+        ? AppColors.background
+        : AppColors.textPrimary;
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+        decoration: BoxDecoration(
+          color: selected ? activeBg : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          border: selected && !accentGold
+              ? Border.all(color: AppColors.border)
+              : null,
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 16,
+              color: selected ? activeFg : AppColors.textSecondary,
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: selected ? activeFg : AppColors.textSecondary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

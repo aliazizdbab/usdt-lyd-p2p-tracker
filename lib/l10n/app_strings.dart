@@ -107,4 +107,25 @@ class AppStrings {
       isArabic ? 'تم مسح السجل التاريخي' : 'Historical data cleared';
   String get close => isArabic ? 'إغلاق' : 'Close';
   String get autoTimerLabel => isArabic ? 'تلقائي كل' : 'Auto every';
+
+  // Chart view switcher & TradingView Pro
+  String get chartModeClassic => isArabic ? 'كلاسيك' : 'Classic';
+  String get chartModeTradingView => 'TradingView Pro';
+  String get tvTitle =>
+      isArabic ? 'شارت TradingView الاحترافي' : 'TradingView Pro Chart';
+  String get tvSubtitle => isArabic
+      ? 'تكبير وتصغير • شموع يابانية • متوسط EMA • سبريد'
+      : 'Pinch zoom • Candlesticks • EMA • Spread';
+  String get tvBoth => isArabic ? 'شراء + بيع' : 'Buy + Sell';
+  String get tvBuy => isArabic ? 'شراء' : 'Buy';
+  String get tvSell => isArabic ? 'بيع' : 'Sell';
+  String get tvCandles => isArabic ? 'شموع' : 'Candles';
+  String get tvArea => isArabic ? 'مساحة' : 'Area';
+  String get tvEma => 'EMA';
+  String get tvSpreadHist => isArabic ? 'السبريد' : 'Spread';
+  String get tvFitZoom => isArabic ? 'ضبط الزوم' : 'Fit';
+  String get tvFullscreen => isArabic ? 'ملء الشاشة' : 'Fullscreen';
+  String get tvGestureHint => isArabic
+      ? 'اسحب للتحريك • قرّب بإصبعين للتكبير • اضغط مطولاً للمؤشر'
+      : 'Drag to pan • Pinch to zoom • Touch & hold for crosshair';
 }
