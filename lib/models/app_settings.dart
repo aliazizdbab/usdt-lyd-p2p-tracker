@@ -20,6 +20,7 @@ class AppSettings {
     this.quietStartHour = 23,
     this.quietEndHour = 7,
     this.fastMonitorEnabled = false,
+    this.keepScreenOn = false,
   });
 
   static const String defaultGithubRepo = 'aliazizdbab/usdt-lyd-p2p-tracker';
@@ -47,6 +48,7 @@ class AppSettings {
   final int quietStartHour;
   final int quietEndHour;
   final bool fastMonitorEnabled;
+  final bool keepScreenOn;
 
   bool get isArabic => languageCode == 'ar';
 
@@ -63,6 +65,7 @@ class AppSettings {
     int? quietStartHour,
     int? quietEndHour,
     bool? fastMonitorEnabled,
+    bool? keepScreenOn,
   }) =>
       AppSettings(
         intervalMinutes: intervalMinutes ?? this.intervalMinutes,
@@ -77,6 +80,7 @@ class AppSettings {
         quietStartHour: quietStartHour ?? this.quietStartHour,
         quietEndHour: quietEndHour ?? this.quietEndHour,
         fastMonitorEnabled: fastMonitorEnabled ?? this.fastMonitorEnabled,
+        keepScreenOn: keepScreenOn ?? this.keepScreenOn,
       );
 
   Map<String, dynamic> toBackupJson() => {
@@ -91,6 +95,7 @@ class AppSettings {
         'quiet_hours_enabled': quietHoursEnabled,
         'quiet_start_hour': quietStartHour,
         'quiet_end_hour': quietEndHour,
+        'keep_screen_on': keepScreenOn,
       };
 
   AppSettings mergeFromBackupJson(Map<String, dynamic> json) {
@@ -110,6 +115,7 @@ class AppSettings {
       quietHoursEnabled: json['quiet_hours_enabled'] as bool?,
       quietStartHour: (json['quiet_start_hour'] as num?)?.toInt(),
       quietEndHour: (json['quiet_end_hour'] as num?)?.toInt(),
+      keepScreenOn: json['keep_screen_on'] as bool?,
     );
   }
 
@@ -125,6 +131,7 @@ class AppSettings {
   static const _kQuietStart = 'quiet_start_hour';
   static const _kQuietEnd = 'quiet_end_hour';
   static const _kFastMonitor = 'fast_monitor_enabled';
+  static const _kKeepScreenOn = 'keep_screen_on';
 
   static Future<AppSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -145,6 +152,7 @@ class AppSettings {
       quietStartHour: prefs.getInt(_kQuietStart) ?? 23,
       quietEndHour: prefs.getInt(_kQuietEnd) ?? 7,
       fastMonitorEnabled: prefs.getBool(_kFastMonitor) ?? false,
+      keepScreenOn: prefs.getBool(_kKeepScreenOn) ?? false,
     );
   }
 
@@ -165,5 +173,6 @@ class AppSettings {
     await prefs.setInt(_kQuietStart, quietStartHour);
     await prefs.setInt(_kQuietEnd, quietEndHour);
     await prefs.setBool(_kFastMonitor, fastMonitorEnabled);
+    await prefs.setBool(_kKeepScreenOn, keepScreenOn);
   }
 }

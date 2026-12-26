@@ -37,4 +37,12 @@ class LiveMonitorBridge {
       });
     } catch (_) {}
   }
+
+  static Future<void> setKeepScreenOn(bool enabled) async {
+    try {
+      await _channel.invokeMethod<bool>('setKeepScreenOn', {
+        'enabled': enabled,
+      });
+    } catch (_) {}
+  }
 }

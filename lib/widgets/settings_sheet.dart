@@ -148,6 +148,20 @@ class _SettingsSheetState extends State<SettingsSheet> {
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(
+                  s.keepScreenOnLabel,
+                  style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+                ),
+                subtitle: Text(
+                  s.keepScreenOnSubtitle,
+                  style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                ),
+                value: _draft.keepScreenOn,
+                activeThumbColor: AppColors.binanceGold,
+                onChanged: (v) => _update(_draft.copyWith(keepScreenOn: v)),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
                   s.filterOutliers,
                   style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
                 ),

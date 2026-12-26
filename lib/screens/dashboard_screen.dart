@@ -14,6 +14,7 @@ import '../services/binance_p2p_service.dart';
 import '../services/cloud_history_service.dart';
 import '../services/database_service.dart';
 import '../services/google_drive_backup_service.dart';
+import '../services/live_monitor_bridge.dart';
 import '../services/lydollar_service.dart';
 import '../services/market_data_service.dart';
 import '../services/update_service.dart';
@@ -126,6 +127,7 @@ class _DashboardScreenState extends State<DashboardScreen>
 
     _startCountdownTicker();
     _startLydollarTimer();
+    unawaited(LiveMonitorBridge.setKeepScreenOn(_settings.keepScreenOn));
 
     // Immediately sync BOTH 24/7 cloud history, live Binance P2P, and @lydollar.
     unawaited(_syncAll(includeCloudHistory: true));
@@ -424,6 +426,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   Future<void> _applySettings(AppSettings next) async {
     final refreshChanged = next.refreshSeconds != _settings.refreshSeconds ||
         next.intervalMinutes != _settings.intervalMinutes;
+    final keepChanged = next.keepScreenOn != _settings.keepScreenOn;
     setState(() {
       _settings = next;
       if (refreshChanged) {
@@ -436,6 +439,9 @@ class _DashboardScreenState extends State<DashboardScreen>
     if (refreshChanged) {
       _startCountdownTicker();
       unawaited(BackgroundService.schedulePeriodicFetch(next.intervalMinutes));
+    }
+    if (keepChanged) {
+      unawaited(LiveMonitorBridge.setKeepScreenOn(next.keepScreenOn));
     }
   }
 
@@ -804,6 +810,26 @@ class _DashboardScreenState extends State<DashboardScreen>
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: s.keepScreenOnLabel,
+            onPressed: () {
+              final nextVal = !_settings.keepScreenOn;
+              unawaited(_applySettings(_settings.copyWith(keepScreenOn: nextVal)));
+              _showSnack(
+                s.isArabic
+                    ? (nextVal ? 'تم تفعيل: إبقاء الشاشة مفتوحة' : 'تم إيقاف: إبقاء الشاشة مفتوحة')
+                    : (nextVal ? 'Keep screen on: ON' : 'Keep screen on: OFF'),
+              );
+            },
+            icon: Icon(
+              _settings.keepScreenOn
+                  ? Icons.wb_sunny_rounded
+                  : Icons.wb_sunny_outlined,
+              color: _settings.keepScreenOn
+                  ? AppColors.binanceGold
+                  : AppColors.textMuted,
+            ),
+          ),
           IconButton(
             tooltip: s.backupCloudTooltip,
             onPressed: _openBackupReports,

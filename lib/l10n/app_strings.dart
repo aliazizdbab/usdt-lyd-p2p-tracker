@@ -479,4 +479,9 @@ class AppStrings {
       isArabic ? 'تكلفة العمولات' : 'Fees Cost';
   String get arbBreakEvenLabel =>
       isArabic ? 'نقطة التعادل' : 'Break-Even Rate';
+  String get keepScreenOnLabel =>
+      isArabic ? 'إبقاء الشاشة مفتوحة' : 'Keep Screen On';
+  String get keepScreenOnSubtitle => isArabic
+      ? 'منع إطفاء الشاشة أثناء متابعة الأسعار الحية'
+      : 'Prevent screen sleep while watching live prices';
 }
