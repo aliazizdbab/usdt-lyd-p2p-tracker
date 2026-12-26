@@ -1,0 +1,98 @@
+class AppStrings {
+  const AppStrings({required this.isArabic});
+
+  final bool isArabic;
+
+  String get appTitle =>
+      isArabic ? 'أسعار بينانس P2P ليبيا' : 'Binance P2P Libya';
+  String get pairSubtitle => isArabic ? 'تتبع USDT / LYD' : 'USDT / LYD Tracker';
+
+  String get bestBuy => isArabic ? 'أفضل سعر شراء' : 'Best Buy Price';
+  String get bestSell => isArabic ? 'أفضل سعر بيع' : 'Best Sell Price';
+  String get avg5 => isArabic ? 'متوسط أفضل 5' : 'Top-5 Avg';
+  String get bestLabel => isArabic ? 'أفضل سعر' : 'Best Price';
+  String get spread => isArabic ? 'الفرق (السبريد)' : 'Spread';
+  String get lastUpdated => isArabic ? 'آخر تحديث' : 'Last Updated';
+  String get refreshNow => isArabic ? 'تحديث الآن' : 'Refresh Now';
+  String get refreshing => isArabic ? 'جارٍ التحديث...' : 'Updating...';
+  String get liveBadge => isArabic ? 'مباشر' : 'LIVE';
+  String get lyd => isArabic ? 'د.ل' : 'LYD';
+  String get libyaTime => isArabic ? 'توقيت ليبيا' : 'Libya Time';
+  String get utcTime => isArabic ? 'UTC' : 'UTC';
+
+  String get buyChartTitle =>
+      isArabic ? 'أسعار الشراء (USDT/LYD)' : 'USDT/LYD Buy Prices';
+  String get buyChartSubtitle => isArabic
+      ? 'أقل سعر معروض لشراء USDT'
+      : 'Lowest advertised price to buy USDT';
+  String get sellChartTitle =>
+      isArabic ? 'أسعار البيع (USDT/LYD)' : 'USDT/LYD Sell Prices';
+  String get sellChartSubtitle => isArabic
+      ? 'أعلى سعر معروض لبيع USDT'
+      : 'Highest advertised price to sell USDT';
+
+  String get minLabel => isArabic ? 'الأدنى' : 'Min';
+  String get maxLabel => isArabic ? 'الأعلى' : 'Max';
+  String get avgLabel => isArabic ? 'المتوسط' : 'Avg';
+  String get noDataYet => isArabic
+      ? 'لا توجد بيانات تاريخية بعد في هذه الفترة.'
+      : 'No historical data for this timeframe yet.';
+  String get fetchFirstHint => isArabic
+      ? 'اضغط "تحديث الآن" لالتقاط أول سعر من باينانس P2P.'
+      : 'Tap "Refresh Now" to capture the first Binance P2P snapshot.';
+
+  String get exportCsv => isArabic ? 'تصدير CSV' : 'Export CSV';
+  String get noDataToExport =>
+      isArabic ? 'لا توجد بيانات لتصديرها بعد.' : 'No data to export yet.';
+  String get exportSuccess =>
+      isArabic ? 'تم تجهيز ملف CSV للمشاركة' : 'CSV ready to share';
+
+  String get recentHistory => isArabic ? 'آخر القراءات' : 'Recent Snapshots';
+  String get colTime => isArabic ? 'الوقت' : 'Time';
+  String get colBuy => isArabic ? 'شراء' : 'Buy';
+  String get colSell => isArabic ? 'بيع' : 'Sell';
+  String get colSpread => isArabic ? 'الفرق' : 'Spread';
+  String get totalRecords => isArabic ? 'إجمالي السجلات' : 'Total Records';
+
+  String get settings => isArabic ? 'الإعدادات' : 'Settings';
+  String get refreshInterval => isArabic ? 'فترة التحديث التلقائي' : 'Auto-Refresh Interval';
+  String get intervalNote => isArabic
+      ? 'يعمل التحديث الدقيق أثناء فتح التطبيق، ويستمر العمل في الخلفية تلقائياً كل 15 دقيقة على الأقل حسب قيود أندرويد.'
+      : 'Exact interval runs while the app is open; Android background sync runs at least every 15 minutes.';
+  String minutesLabel(int m) => isArabic ? '$m د' : '${m}m';
+  String get filterOutliers =>
+      isArabic ? 'تصفية الإعلانات المروجة والشاذة' : 'Filter Promoted & Outlier Ads';
+  String get language => isArabic ? 'اللغة' : 'Language';
+  String get autoUpdateSection =>
+      isArabic ? 'التحديثات التلقائية (GitHub)' : 'Auto-Updates (GitHub)';
+  String get autoCheckOnStartup =>
+      isArabic ? 'فحص التحديثات تلقائياً عند التشغيل' : 'Check updates on startup';
+  String get checkUpdateNow =>
+      isArabic ? 'فحص التحديثات الآن' : 'Check for Updates';
+  String get checkingUpdates =>
+      isArabic ? 'جارٍ فحص التحديثات...' : 'Checking for updates...';
+  String get upToDate => isArabic
+      ? 'التطبيق محدّث إلى آخر إصدار'
+      : 'You are on the latest version';
+  String updateAvailable(String v) =>
+      isArabic ? 'يتوفر تحديث جديد: v$v' : 'New update available: v$v';
+  String get downloadUpdate =>
+      isArabic ? 'تحميل وتثبيت التحديث' : 'Download & Install';
+  String get later => isArabic ? 'لاحقاً' : 'Later';
+  String get updateCheckFailed =>
+      isArabic ? 'تعذر فحص التحديثات حالياً.' : 'Could not check for updates.';
+  String get githubRepoLabel => isArabic ? 'مستودع GitHub' : 'GitHub Repository';
+
+  String get clearData => isArabic ? 'مسح السجل التاريخي' : 'Clear History';
+  String get clearConfirmTitle =>
+      isArabic ? 'تأكيد مسح البيانات' : 'Confirm Clear Data';
+  String get clearConfirmBody => isArabic
+      ? 'هل تريد حذف جميع الأسعار المحفوظة محلياً؟ لا يمكن التراجع عن هذه العملية.'
+      : 'Delete all locally saved price snapshots? This cannot be undone.';
+  String get cancel => isArabic ? 'إلغاء' : 'Cancel';
+  String get delete => isArabic ? 'حذف' : 'Delete';
+  String get dataCleared =>
+      isArabic ? 'تم مسح السجل التاريخي' : 'Historical data cleared';
+  String get close => isArabic ? 'إغلاق' : 'Close';
+  String get autoTimerLabel => isArabic ? 'تلقائي كل' : 'Auto every';
+}

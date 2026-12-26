@@ -1,0 +1,590 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+
+import '../l10n/app_strings.dart';
+import '../models/app_settings.dart';
+import '../models/price_snapshot.dart';
+import '../services/background_service.dart';
+import '../services/binance_p2p_service.dart';
+import '../services/csv_export_service.dart';
+import '../services/database_service.dart';
+import '../services/update_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/history_table.dart';
+import '../widgets/price_chart_card.dart';
+import '../widgets/settings_sheet.dart';
+import '../widgets/summary_cards.dart';
+
+class DashboardScreen extends StatefulWidget {
+  const DashboardScreen({
+    super.key,
+    required this.initialSettings,
+    required this.onSettingsChanged,
+  });
+
+  final AppSettings initialSettings;
+  final ValueChanged<AppSettings> onSettingsChanged;
+
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen>
+    with WidgetsBindingObserver {
+  final BinanceP2PService _p2pService = BinanceP2PService();
+  final UpdateService _updateService = UpdateService();
+  final DatabaseService _db = DatabaseService.instance;
+
+  late AppSettings _settings;
+  Timer? _autoTimer;
+
+  PriceSnapshot? _latest;
+  List<PriceSnapshot> _buyHistory = const [];
+  List<PriceSnapshot> _sellHistory = const [];
+  List<PriceSnapshot> _recent = const [];
+  int _totalCount = 0;
+
+  TimeframeFilter _buyTimeframe = TimeframeFilter.h24;
+  TimeframeFilter _sellTimeframe = TimeframeFilter.h24;
+  PriceMetricMode _buyMetric = PriceMetricMode.best;
+  PriceMetricMode _sellMetric = PriceMetricMode.best;
+
+  bool _isRefreshing = false;
+  bool _initialLoaded = false;
+  String? _errorBanner;
+  String _appVersion = '';
+  UpdateInfo? _pendingUpdate;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _settings = widget.initialSettings;
+    _bootstrap();
+  }
+
+  Future<void> _bootstrap() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (mounted) {
+        setState(() => _appVersion = info.version);
+      }
+    } catch (_) {}
+
+    await _reloadFromDb();
+    if (mounted) {
+      setState(() => _initialLoaded = true);
+    }
+
+    _restartTimer();
+    unawaited(_fetchLivePrice(silentIfRecent: false));
+
+    if (_settings.autoCheckUpdates) {
+      unawaited(_checkForUpdates(silent: true));
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _reloadFromDb();
+      _restartTimer();
+    } else if (state == AppLifecycleState.paused) {
+      _autoTimer?.cancel();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _autoTimer?.cancel();
+    _p2pService.dispose();
+    _updateService.dispose();
+    super.dispose();
+  }
+
+  void _restartTimer() {
+    _autoTimer?.cancel();
+    _autoTimer = Timer.periodic(
+      Duration(minutes: _settings.intervalMinutes),
+      (_) => _fetchLivePrice(silentIfRecent: true),
+    );
+  }
+
+  Future<void> _reloadFromDb() async {
+    final results = await Future.wait([
+      _db.getLatestSnapshot(),
+      _db.getSnapshots(timeframe: _buyTimeframe),
+      _db.getSnapshots(timeframe: _sellTimeframe),
+      _db.getRecentSnapshots(limit: 20),
+      _db.getCount(),
+    ]);
+
+    if (!mounted) return;
+    setState(() {
+      _latest = results[0] as PriceSnapshot?;
+      _buyHistory = results[1] as List<PriceSnapshot>;
+      _sellHistory = results[2] as List<PriceSnapshot>;
+      _recent = results[3] as List<PriceSnapshot>;
+      _totalCount = results[4] as int;
+    });
+  }
+
+  Future<void> _fetchLivePrice({bool silentIfRecent = false}) async {
+    if (_isRefreshing) return;
+    if (mounted) {
+      setState(() {
+        _isRefreshing = true;
+        _errorBanner = null;
+      });
+    }
+
+    try {
+      final snapshot = await _p2pService.fetchSnapshot(
+        filterOutliers: _settings.filterOutliers,
+      );
+      await _db.insertSnapshot(snapshot);
+      await _reloadFromDb();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorBanner = e.toString().replaceFirst('BinanceP2PException: ', '');
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isRefreshing = false);
+      }
+    }
+  }
+
+  Future<void> _applySettings(AppSettings next) async {
+    final intervalChanged = next.intervalMinutes != _settings.intervalMinutes;
+    setState(() => _settings = next);
+    widget.onSettingsChanged(next);
+    await next.save();
+
+    if (intervalChanged) {
+      _restartTimer();
+      unawaited(BackgroundService.schedulePeriodicFetch(next.intervalMinutes));
+    }
+  }
+
+  Future<void> _exportCsv() async {
+    final s = AppStrings(isArabic: _settings.isArabic);
+    final all = await _db.getSnapshots(timeframe: TimeframeFilter.all);
+    if (!mounted) return;
+
+    if (all.isEmpty) {
+      _showSnack(s.noDataToExport);
+      return;
+    }
+
+    try {
+      await CsvExportService.exportAndShare(
+        snapshots: all,
+        subject: 'Binance P2P USDT/LYD History',
+      );
+    } catch (e) {
+      _showSnack('$e');
+    }
+  }
+
+  Future<void> _checkForUpdates({required bool silent}) async {
+    final s = AppStrings(isArabic: _settings.isArabic);
+    try {
+      final info = await _updateService.checkForUpdates(
+        githubRepo: _settings.githubRepo,
+      );
+      if (!mounted) return;
+
+      if (info.hasUpdate) {
+        setState(() => _pendingUpdate = info);
+        if (!silent) {
+          await _showUpdateDialog(info);
+        }
+      } else if (!silent) {
+        _showSnack(s.upToDate);
+      }
+    } catch (_) {
+      if (!silent && mounted) {
+        _showSnack(s.updateCheckFailed);
+      }
+    }
+  }
+
+  Future<void> _showUpdateDialog(UpdateInfo info) async {
+    final s = AppStrings(isArabic: _settings.isArabic);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surfaceElevated,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: AppColors.border),
+        ),
+        title: Row(
+          children: [
+            const Icon(Icons.system_update_rounded, color: AppColors.binanceGold),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                s.updateAvailable(info.latestVersion),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'v${info.currentVersion} → v${info.latestVersion}',
+              style: const TextStyle(
+                color: AppColors.binanceGold,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (info.releaseNotes.trim().isNotEmpty) ...[
+              const SizedBox(height: 10),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 160),
+                child: SingleChildScrollView(
+                  child: Text(
+                    info.releaseNotes.trim(),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(s.later),
+          ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.binanceGold,
+              foregroundColor: AppColors.background,
+            ),
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await _updateService.launchUpdateDownload(info);
+            },
+            icon: const Icon(Icons.download_rounded, size: 18),
+            label: Text(s.downloadUpdate),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openSettings() async {
+    final s = AppStrings(isArabic: _settings.isArabic);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Directionality(
+        textDirection: _settings.isArabic ? TextDirection.rtl : TextDirection.ltr,
+        child: SettingsSheet(
+          settings: _settings,
+          totalCount: _totalCount,
+          appVersion: _appVersion,
+          onSettingsChanged: _applySettings,
+          onCheckUpdates: () => _checkForUpdates(silent: false),
+          onClearData: () async {
+            await _db.clearAll();
+            await _reloadFromDb();
+            if (mounted) {
+              _showSnack(s.dataCleared);
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  void _showSnack(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings(isArabic: _settings.isArabic);
+
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 16,
+        title: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.asset(
+                'assets/icon/app_icon.png',
+                width: 34,
+                height: 34,
+                errorBuilder: (_, _, _) => Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: AppColors.binanceGoldSoft,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.currency_exchange_rounded,
+                    color: AppColors.binanceGold,
+                    size: 20,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.appTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: const BoxDecoration(
+                          color: AppColors.buyGreen,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        '${s.pairSubtitle} • ${s.liveBadge}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.textSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: s.language,
+            onPressed: () {
+              _applySettings(
+                _settings.copyWith(languageCode: _settings.isArabic ? 'en' : 'ar'),
+              );
+            },
+            icon: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceElevated,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Text(
+                _settings.isArabic ? 'EN' : 'ع',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.binanceGold,
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: s.settings,
+            onPressed: _openSettings,
+            icon: const Icon(Icons.tune_rounded, color: AppColors.textPrimary),
+          ),
+        ],
+      ),
+      body: !_initialLoaded
+          ? const Center(
+              child: CircularProgressIndicator(color: AppColors.binanceGold),
+            )
+          : RefreshIndicator(
+              color: AppColors.binanceGold,
+              backgroundColor: AppColors.surfaceElevated,
+              onRefresh: () => _fetchLivePrice(silentIfRecent: false),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+                children: [
+                  if (_pendingUpdate != null) ...[
+                    _UpdateBanner(
+                      strings: s,
+                      info: _pendingUpdate!,
+                      onTap: () => _showUpdateDialog(_pendingUpdate!),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  if (_errorBanner != null) ...[
+                    _ErrorBanner(
+                      message: _errorBanner!,
+                      onRetry: () => _fetchLivePrice(silentIfRecent: false),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  SummaryCards(
+                    strings: s,
+                    latest: _latest,
+                    isRefreshing: _isRefreshing,
+                    intervalMinutes: _settings.intervalMinutes,
+                    onRefresh: () => _fetchLivePrice(silentIfRecent: false),
+                  ),
+                  const SizedBox(height: 16),
+                  PriceChartCard(
+                    strings: s,
+                    title: s.buyChartTitle,
+                    subtitle: s.buyChartSubtitle,
+                    accentColor: AppColors.buyGreen,
+                    snapshots: _buyHistory,
+                    isBuyChart: true,
+                    timeframe: _buyTimeframe,
+                    metricMode: _buyMetric,
+                    onTimeframeChanged: (tf) async {
+                      setState(() => _buyTimeframe = tf);
+                      final rows = await _db.getSnapshots(timeframe: tf);
+                      if (mounted) setState(() => _buyHistory = rows);
+                    },
+                    onMetricModeChanged: (m) => setState(() => _buyMetric = m),
+                  ),
+                  const SizedBox(height: 16),
+                  PriceChartCard(
+                    strings: s,
+                    title: s.sellChartTitle,
+                    subtitle: s.sellChartSubtitle,
+                    accentColor: AppColors.sellRed,
+                    snapshots: _sellHistory,
+                    isBuyChart: false,
+                    timeframe: _sellTimeframe,
+                    metricMode: _sellMetric,
+                    onTimeframeChanged: (tf) async {
+                      setState(() => _sellTimeframe = tf);
+                      final rows = await _db.getSnapshots(timeframe: tf);
+                      if (mounted) setState(() => _sellHistory = rows);
+                    },
+                    onMetricModeChanged: (m) => setState(() => _sellMetric = m),
+                  ),
+                  const SizedBox(height: 16),
+                  HistoryTable(
+                    strings: s,
+                    recent: _recent,
+                    totalCount: _totalCount,
+                    onExportCsv: _exportCsv,
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+class _UpdateBanner extends StatelessWidget {
+  const _UpdateBanner({
+    required this.strings,
+    required this.info,
+    required this.onTap,
+  });
+
+  final AppStrings strings;
+  final UpdateInfo info;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppColors.binanceGoldSoft,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.binanceGold.withValues(alpha: 0.6)),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.new_releases_rounded, color: AppColors.binanceGold),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                strings.updateAvailable(info.latestVersion),
+                style: const TextStyle(
+                  color: AppColors.binanceGold,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+            const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.binanceGold),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ErrorBanner extends StatelessWidget {
+  const _ErrorBanner({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.sellRedSoft,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.sellRed.withValues(alpha: 0.5)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.wifi_off_rounded, color: AppColors.sellRed, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: AppColors.textPrimary, fontSize: 12),
+            ),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            onPressed: onRetry,
+            icon: const Icon(Icons.refresh_rounded, color: AppColors.sellRed, size: 18),
+          ),
+        ],
+      ),
+    );
+  }
+}
