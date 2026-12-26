@@ -23,6 +23,11 @@ class AppSettings {
     this.keepScreenOn = false,
     this.pinnedCompareKeys = defaultPinnedCompareKeys,
     this.compareChartKeys = defaultCompareChartKeys,
+    this.calcCommEnabled = false,
+    this.calcCommSide = 'buy',
+    this.calcCommMode = 'percent',
+    this.calcCommCurrency = 'lyd',
+    this.calcCommValue = 1.0,
   });
 
   static const String defaultGithubRepo = 'aliazizdbab/usdt-lyd-p2p-tracker';
@@ -66,6 +71,11 @@ class AppSettings {
   final bool keepScreenOn;
   final List<String> pinnedCompareKeys;
   final List<String> compareChartKeys;
+  final bool calcCommEnabled;
+  final String calcCommSide;
+  final String calcCommMode;
+  final String calcCommCurrency;
+  final double calcCommValue;
 
   bool get isArabic => languageCode == 'ar';
 
@@ -85,6 +95,11 @@ class AppSettings {
     bool? keepScreenOn,
     List<String>? pinnedCompareKeys,
     List<String>? compareChartKeys,
+    bool? calcCommEnabled,
+    String? calcCommSide,
+    String? calcCommMode,
+    String? calcCommCurrency,
+    double? calcCommValue,
   }) =>
       AppSettings(
         intervalMinutes: intervalMinutes ?? this.intervalMinutes,
@@ -102,6 +117,11 @@ class AppSettings {
         keepScreenOn: keepScreenOn ?? this.keepScreenOn,
         pinnedCompareKeys: pinnedCompareKeys ?? this.pinnedCompareKeys,
         compareChartKeys: compareChartKeys ?? this.compareChartKeys,
+        calcCommEnabled: calcCommEnabled ?? this.calcCommEnabled,
+        calcCommSide: calcCommSide ?? this.calcCommSide,
+        calcCommMode: calcCommMode ?? this.calcCommMode,
+        calcCommCurrency: calcCommCurrency ?? this.calcCommCurrency,
+        calcCommValue: calcCommValue ?? this.calcCommValue,
       );
 
   Map<String, dynamic> toBackupJson() => {
@@ -119,6 +139,11 @@ class AppSettings {
         'keep_screen_on': keepScreenOn,
         'pinned_compare_keys': pinnedCompareKeys,
         'compare_chart_keys': compareChartKeys,
+        'calc_comm_enabled': calcCommEnabled,
+        'calc_comm_side': calcCommSide,
+        'calc_comm_mode': calcCommMode,
+        'calc_comm_currency': calcCommCurrency,
+        'calc_comm_value': calcCommValue,
       };
 
   AppSettings mergeFromBackupJson(Map<String, dynamic> json) {
@@ -149,6 +174,11 @@ class AppSettings {
               .map((e) => '$e')
               .toList()
           : null,
+      calcCommEnabled: json['calc_comm_enabled'] as bool?,
+      calcCommSide: json['calc_comm_side'] as String?,
+      calcCommMode: json['calc_comm_mode'] as String?,
+      calcCommCurrency: json['calc_comm_currency'] as String?,
+      calcCommValue: (json['calc_comm_value'] as num?)?.toDouble(),
     );
   }
 
@@ -167,6 +197,11 @@ class AppSettings {
   static const _kKeepScreenOn = 'keep_screen_on';
   static const _kPinnedCompareKeys = 'pinned_compare_keys';
   static const _kCompareChartKeys = 'compare_chart_keys';
+  static const _kCalcCommEnabled = 'calc_comm_enabled';
+  static const _kCalcCommSide = 'calc_comm_side';
+  static const _kCalcCommMode = 'calc_comm_mode';
+  static const _kCalcCommCurrency = 'calc_comm_currency';
+  static const _kCalcCommValue = 'calc_comm_value';
 
   static Future<AppSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -192,6 +227,11 @@ class AppSettings {
           prefs.getStringList(_kPinnedCompareKeys) ?? defaultPinnedCompareKeys,
       compareChartKeys:
           prefs.getStringList(_kCompareChartKeys) ?? defaultCompareChartKeys,
+      calcCommEnabled: prefs.getBool(_kCalcCommEnabled) ?? false,
+      calcCommSide: prefs.getString(_kCalcCommSide) ?? 'buy',
+      calcCommMode: prefs.getString(_kCalcCommMode) ?? 'percent',
+      calcCommCurrency: prefs.getString(_kCalcCommCurrency) ?? 'lyd',
+      calcCommValue: prefs.getDouble(_kCalcCommValue) ?? 1.0,
     );
   }
 
@@ -215,5 +255,10 @@ class AppSettings {
     await prefs.setBool(_kKeepScreenOn, keepScreenOn);
     await prefs.setStringList(_kPinnedCompareKeys, pinnedCompareKeys);
     await prefs.setStringList(_kCompareChartKeys, compareChartKeys);
+    await prefs.setBool(_kCalcCommEnabled, calcCommEnabled);
+    await prefs.setString(_kCalcCommSide, calcCommSide);
+    await prefs.setString(_kCalcCommMode, calcCommMode);
+    await prefs.setString(_kCalcCommCurrency, calcCommCurrency);
+    await prefs.setDouble(_kCalcCommValue, calcCommValue);
   }
 }

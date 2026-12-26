@@ -545,4 +545,40 @@ class AppStrings {
   String get vsCurrentLabel => isArabic ? 'عن الحالي' : 'vs Live';
   String get noteDialogTitle => isArabic ? 'إضافة ملاحظة على الشارت' : 'Add Chart Note';
   String get noteDialogHint => isArabic ? 'اكتب نص الملاحظة...' : 'Enter note text...';
+
+  // v2.8.0 Alshasha-style Live Calculator Tab
+  String get tabCalculator => isArabic ? 'الحاسبة' : 'Calc';
+  String get calcTitle => isArabic ? 'الحاسبة' : 'Calculator';
+  String get calcSubtitle => isArabic
+      ? 'حوّل بين الدينار والعملات والذهب وUSDT بسعر اللحظة'
+      : 'Convert LYD, FX, Gold & USDT at live rates';
+  String get calcCatParallel => isArabic ? 'موازي' : 'Cash';
+  String get calcCatChecks => isArabic ? 'صكوك' : 'Checks';
+  String get calcCatP2p => 'P2P';
+  String get calcCatOfficial => isArabic ? 'رسمي' : 'Official';
+  String get calcCatMetals => isArabic ? 'ذهب' : 'Gold';
+  String get calcYouPay => isArabic ? 'تدفع' : 'You Pay';
+  String get calcYouReceive => isArabic ? 'تستلم' : 'You Receive';
+  String get calcPickAsset => isArabic ? 'اختر العملة أو الأصل' : 'Select Asset';
+  String get calcCommission => isArabic ? 'العمولة' : 'Commission';
+  String get calcCommBuy => isArabic ? 'شراء (+)' : 'Buy (+)';
+  String get calcCommSell => isArabic ? 'بيع (−)' : 'Sell (−)';
+  String get calcCommPercent => '%';
+  String get calcCommFixed => isArabic ? 'ثابت' : 'Fixed';
+  String get calcBeforeComm => isArabic ? 'قبل العمولة' : 'Gross';
+  String get calcCommAmount => isArabic ? 'قيمة العمولة' : 'Fee';
+  String get calcByOfficial => isArabic ? 'بالرسمي' : 'Official';
+  String get calcByCash => isArabic ? 'بالكاش' : 'Cash';
+  String get calcByP2p => isArabic ? 'بـ P2P' : 'P2P';
+  String get calcCopyBtn => isArabic ? 'نسخ' : 'Copy';
+  String get calcShareBtn => isArabic ? 'مشاركة' : 'Share';
+  String get calcLogWalletBtn =>
+      isArabic ? 'تسجيل في محفظتي' : 'Log to Wallet';
+  String get calcCopiedMsg =>
+      isArabic ? 'تم نسخ نتيجة التحويل' : 'Quote copied';
+  String get calcLoggedMsg =>
+      isArabic ? 'تم تسجيل العملية في محفظتك' : 'Logged to wallet';
+  String get calcEditRateTitle =>
+      isArabic ? 'تعديل سعر التحويل مؤقتاً' : 'Override Rate';
+  String get calcResetRateBtn => isArabic ? 'السعر الحي' : 'Live Rate';
 }

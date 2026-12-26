@@ -29,6 +29,7 @@ import '../widgets/tradingview_chart_card.dart';
 import 'alerts_screen.dart';
 import 'analysis_screen.dart';
 import 'backup_reports_screen.dart';
+import 'calculator_screen.dart';
 import 'libya_prices_screen.dart';
 import 'planner_screen.dart';
 import 'tradingview_fullscreen_screen.dart';
@@ -988,6 +989,17 @@ class _DashboardScreenState extends State<DashboardScreen>
                   onLoadOlder: _loadOlderLydollar,
                   latestP2pSnapshot: _latest,
                 ),
+                CalculatorScreen(
+                  strings: s,
+                  settings: _settings,
+                  latestP2p: _latest,
+                  libyaSummaries: _lydollarSummaries,
+                  onSettingsChanged: (next) => unawaited(_applySettings(next)),
+                  onWalletUpdated: () async {
+                    await _reloadFromDb();
+                    _scheduleAutoDriveBackup();
+                  },
+                ),
                 AnalysisScreen(
                   strings: s,
                   summaries: _lydollarSummaries,
@@ -1023,60 +1035,78 @@ class _DashboardScreenState extends State<DashboardScreen>
                 ),
               ],
             ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedTab,
-        onDestinationSelected: (idx) {
-          setState(() => _selectedTab = idx);
-          if (idx == 1 || idx == 2) {
-            unawaited(_syncLydollarQuick());
-          }
-        },
-        backgroundColor: AppColors.surface,
-        indicatorColor: AppColors.binanceGoldSoft,
-        surfaceTintColor: Colors.transparent,
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        destinations: [
-          NavigationDestination(
-            icon: const Icon(Icons.candlestick_chart_outlined),
-            selectedIcon: const Icon(
-              Icons.candlestick_chart_rounded,
-              color: AppColors.binanceGold,
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: AppColors.surface,
+          border: Border(top: BorderSide(color: AppColors.border, width: 0.7)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 62,
+            child: Row(
+              children: [
+                for (final item in [
+                  (0, Icons.candlestick_chart_outlined, Icons.candlestick_chart_rounded, s.tabP2P),
+                  (1, Icons.currency_exchange_outlined, Icons.currency_exchange_rounded, s.tabPrices),
+                  (2, Icons.calculate_outlined, Icons.calculate_rounded, s.tabCalculator),
+                  (3, Icons.insights_outlined, Icons.insights_rounded, s.tabAnalysis),
+                  (4, Icons.account_balance_wallet_outlined, Icons.account_balance_wallet_rounded, s.tabWallet),
+                  (5, Icons.auto_graph_outlined, Icons.auto_graph_rounded, s.tabPlanner),
+                ])
+                  Expanded(
+                    child: InkWell(
+                      onTap: () {
+                        setState(() => _selectedTab = item.$1);
+                        if (item.$1 == 1 || item.$1 == 2 || item.$1 == 3) {
+                          unawaited(_syncLydollarQuick());
+                        }
+                      },
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _selectedTab == item.$1
+                                  ? AppColors.binanceGoldSoft
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Icon(
+                              _selectedTab == item.$1 ? item.$3 : item.$2,
+                              size: 20,
+                              color: _selectedTab == item.$1
+                                  ? AppColors.binanceGold
+                                  : AppColors.textMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            item.$4,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: _selectedTab == item.$1
+                                  ? FontWeight.w800
+                                  : FontWeight.w600,
+                              color: _selectedTab == item.$1
+                                  ? AppColors.binanceGold
+                                  : AppColors.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
             ),
-            label: s.tabP2P,
           ),
-          NavigationDestination(
-            icon: const Icon(Icons.currency_exchange_outlined),
-            selectedIcon: const Icon(
-              Icons.currency_exchange_rounded,
-              color: AppColors.binanceGold,
-            ),
-            label: s.tabPrices,
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.insights_outlined),
-            selectedIcon: const Icon(
-              Icons.insights_rounded,
-              color: AppColors.binanceGold,
-            ),
-            label: s.tabAnalysis,
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.account_balance_wallet_outlined),
-            selectedIcon: const Icon(
-              Icons.account_balance_wallet_rounded,
-              color: AppColors.binanceGold,
-            ),
-            label: s.tabWallet,
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.calculate_outlined),
-            selectedIcon: const Icon(
-              Icons.calculate_rounded,
-              color: AppColors.binanceGold,
-            ),
-            label: s.tabPlanner,
-          ),
-        ],
+        ),
       ),
     );
   }
