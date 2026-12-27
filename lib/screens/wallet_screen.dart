@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/price_snapshot.dart';
 import '../models/wallet_transaction.dart';
 import '../services/database_service.dart';
 import '../services/pdf_report_service.dart';
+import '../services/portfolio_curve_calculator.dart';
 import '../services/wallet_calculator.dart';
 import '../theme/app_theme.dart';
+import '../widgets/wallet_portfolio_chart_card.dart';
 
 enum _PnlViewMode { totalInOut, currentHoldings }
 
@@ -31,9 +34,68 @@ class WalletScreen extends StatefulWidget {
 }
 
 class _WalletScreenState extends State<WalletScreen> {
+  static const String _kHideBalanceKey = 'wallet_hide_balance';
+
   _PnlViewMode _pnlMode = _PnlViewMode.totalInOut;
   WalletTxType? _filterType;
   bool _generatingPdf = false;
+  PortfolioChartMode _chartMode = PortfolioChartMode.lydValue;
+  PortfolioTimeframe _chartTimeframe = PortfolioTimeframe.d7;
+  bool _hideBalance = false;
+  List<PriceSnapshot> _curveSnapshots = [];
+  bool _loadingCurve = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadHideBalance();
+    _loadCurveSnapshots();
+  }
+
+  @override
+  void didUpdateWidget(covariant WalletScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.transactions != widget.transactions ||
+        oldWidget.transactions.length != widget.transactions.length) {
+      _loadCurveSnapshots();
+    }
+  }
+
+  Future<void> _loadHideBalance() async {
+    final prefs = await SharedPreferences.getInstance();
+    final hidden = prefs.getBool(_kHideBalanceKey) ?? false;
+    if (mounted && hidden != _hideBalance) {
+      setState(() => _hideBalance = hidden);
+    }
+  }
+
+  Future<void> _toggleHideBalance() async {
+    final next = !_hideBalance;
+    setState(() => _hideBalance = next);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kHideBalanceKey, next);
+  }
+
+  Future<void> _loadCurveSnapshots() async {
+    if (!mounted) return;
+    setState(() => _loadingCurve = true);
+    try {
+      final cutoff = DateTime.now().toUtc().subtract(_chartTimeframe.duration);
+      final snaps = await DatabaseService.instance.getSnapshotsSince(
+        cutoff,
+        maxPoints: 240,
+      );
+      if (mounted) {
+        setState(() => _curveSnapshots = snaps);
+      }
+    } catch (_) {
+      // Keep existing snapshots if query fails transiently.
+    } finally {
+      if (mounted) {
+        setState(() => _loadingCurve = false);
+      }
+    }
+  }
 
   String _typeLabel(WalletTxType t, AppStrings s) {
     switch (t) {
@@ -160,6 +222,19 @@ class _WalletScreenState extends State<WalletScreen> {
       widget.transactions,
       widget.liveSellPrice,
     );
+    final curveData = PortfolioCurveCalculator.buildCurve(
+      transactions: widget.transactions,
+      snapshots: _curveSnapshots,
+      liveSellPriceLyd: widget.liveSellPrice,
+      timeframe: _chartTimeframe,
+      mode: _chartMode,
+    );
+    final todayPnl = PortfolioCurveCalculator.computeTodayPnl(
+      transactions: widget.transactions,
+      snapshots: _curveSnapshots,
+      liveSellPriceLyd: widget.liveSellPrice,
+    );
+    final mask = _hideBalance;
 
     final isTotalMode = _pnlMode == _PnlViewMode.totalInOut;
     final activePnl = isTotalMode
@@ -248,6 +323,25 @@ class _WalletScreenState extends State<WalletScreen> {
           ),
           const SizedBox(height: 12),
 
+          // Binance-style Portfolio Hero + Expandable Sparkline Curve
+          WalletPortfolioChartCard(
+            strings: s,
+            summary: summary,
+            curveData: curveData,
+            todayPnl: todayPnl,
+            mode: _chartMode,
+            timeframe: _chartTimeframe,
+            hideBalance: mask,
+            isLoadingCurve: _loadingCurve,
+            onModeChanged: (next) => setState(() => _chartMode = next),
+            onTimeframeChanged: (next) {
+              setState(() => _chartTimeframe = next);
+              _loadCurveSnapshots();
+            },
+            onToggleHideBalance: _toggleHideBalance,
+          ),
+          const SizedBox(height: 12),
+
           // P&L Mode Toggle
           Container(
             padding: const EdgeInsets.all(4),
@@ -318,7 +412,7 @@ class _WalletScreenState extends State<WalletScreen> {
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
-                        '$sign${activePct.toStringAsFixed(2)}%',
+                        mask ? '••••' : '$sign${activePct.toStringAsFixed(2)}%',
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w800,
@@ -335,7 +429,7 @@ class _WalletScreenState extends State<WalletScreen> {
                   textBaseline: TextBaseline.alphabetic,
                   children: [
                     Text(
-                      '$sign${activePnl.toStringAsFixed(2)}',
+                      mask ? '••••••' : '$sign${activePnl.toStringAsFixed(2)}',
                       style: TextStyle(
                         fontSize: 31,
                         fontWeight: FontWeight.w900,
@@ -359,13 +453,16 @@ class _WalletScreenState extends State<WalletScreen> {
                   children: [
                     _MiniMetric(
                       label: s.currentBalance,
-                      value: '${summary.currentUsdt.toStringAsFixed(2)} USDT',
+                      value: mask
+                          ? '••••'
+                          : '${summary.currentUsdt.toStringAsFixed(2)} USDT',
                     ),
                     const SizedBox(width: 8),
                     _MiniMetric(
                       label: s.marketValue,
-                      value:
-                          '${summary.currentMarketValueLyd.toStringAsFixed(2)} ${s.lyd}',
+                      value: mask
+                          ? '••••'
+                          : '${summary.currentMarketValueLyd.toStringAsFixed(2)} ${s.lyd}',
                     ),
                   ],
                 ),
@@ -374,16 +471,20 @@ class _WalletScreenState extends State<WalletScreen> {
                   children: [
                     _MiniMetric(
                       label: isTotalMode ? s.totalIn : s.avgCost,
-                      value: isTotalMode
-                          ? '${summary.totalInLyd.toStringAsFixed(2)} ${s.lyd}'
-                          : '${summary.avgCostLyd.toStringAsFixed(2)} ${s.lyd}',
+                      value: mask
+                          ? '••••'
+                          : (isTotalMode
+                              ? '${summary.totalInLyd.toStringAsFixed(2)} ${s.lyd}'
+                              : '${summary.avgCostLyd.toStringAsFixed(2)} ${s.lyd}'),
                     ),
                     const SizedBox(width: 8),
                     _MiniMetric(
                       label: isTotalMode ? s.totalOut : s.holdingCost,
-                      value: isTotalMode
-                          ? '${summary.totalOutLyd.toStringAsFixed(2)} ${s.lyd}'
-                          : '${summary.holdingCostLyd.toStringAsFixed(2)} ${s.lyd}',
+                      value: mask
+                          ? '••••'
+                          : (isTotalMode
+                              ? '${summary.totalOutLyd.toStringAsFixed(2)} ${s.lyd}'
+                              : '${summary.holdingCostLyd.toStringAsFixed(2)} ${s.lyd}'),
                     ),
                   ],
                 ),
@@ -393,8 +494,9 @@ class _WalletScreenState extends State<WalletScreen> {
                     children: [
                       _MiniMetric(
                         label: s.realizedPnl,
-                        value:
-                            '${summary.realizedPnlLyd >= 0 ? '+' : ''}${summary.realizedPnlLyd.toStringAsFixed(2)} ${s.lyd}',
+                        value: mask
+                            ? '••••'
+                            : '${summary.realizedPnlLyd >= 0 ? '+' : ''}${summary.realizedPnlLyd.toStringAsFixed(2)} ${s.lyd}',
                         valueColor: summary.realizedPnlLyd >= 0
                             ? AppColors.buyGreen
                             : AppColors.sellRed,
@@ -402,7 +504,9 @@ class _WalletScreenState extends State<WalletScreen> {
                       const SizedBox(width: 8),
                       _MiniMetric(
                         label: s.avgCost,
-                        value: '${summary.avgCostLyd.toStringAsFixed(2)} ${s.lyd}',
+                        value: mask
+                            ? '••••'
+                            : '${summary.avgCostLyd.toStringAsFixed(2)} ${s.lyd}',
                       ),
                     ],
                   ),
@@ -513,7 +617,9 @@ class _WalletScreenState extends State<WalletScreen> {
                               Row(
                                 children: [
                                   Text(
-                                    '${_typeLabel(tx.type, s)} • ${tx.usdtAmount.toStringAsFixed(2)} USDT',
+                                    mask
+                                        ? '${_typeLabel(tx.type, s)} • •••• USDT'
+                                        : '${_typeLabel(tx.type, s)} • ${tx.usdtAmount.toStringAsFixed(2)} USDT',
                                     style: const TextStyle(
                                       fontSize: 13.5,
                                       fontWeight: FontWeight.w800,
@@ -549,7 +655,9 @@ class _WalletScreenState extends State<WalletScreen> {
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Text(
-                              '${tx.totalLyd.toStringAsFixed(2)} ${s.lyd}',
+                              mask
+                                  ? '••••'
+                                  : '${tx.totalLyd.toStringAsFixed(2)} ${s.lyd}',
                               style: const TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w800,
@@ -559,7 +667,9 @@ class _WalletScreenState extends State<WalletScreen> {
                             ),
                             if (hasPnl)
                               Text(
-                                '${txPnl >= 0 ? '+' : ''}${txPnl.toStringAsFixed(2)} ${s.lyd}',
+                                mask
+                                    ? '••••'
+                                    : '${txPnl >= 0 ? '+' : ''}${txPnl.toStringAsFixed(2)} ${s.lyd}',
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,

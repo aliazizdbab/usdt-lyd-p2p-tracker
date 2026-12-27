@@ -376,6 +376,42 @@ class DatabaseService {
     return all;
   }
 
+  /// Fetches historical snapshots from [cutoffUtc] onwards, prepending one
+  /// anchor snapshot strictly before [cutoffUtc] when available so curves
+  /// have an accurate opening price.
+  Future<List<PriceSnapshot>> getSnapshotsSince(
+    DateTime cutoffUtc, {
+    int maxPoints = 240,
+  }) async {
+    final db = await database;
+    final cutoffIso = cutoffUtc.toUtc().toIso8601String();
+
+    final beforeRows = await db.query(
+      _tableName,
+      where: 'timestamp_utc < ?',
+      whereArgs: [cutoffIso],
+      orderBy: 'timestamp_utc DESC',
+      limit: 1,
+    );
+
+    final rows = await db.query(
+      _tableName,
+      where: 'timestamp_utc >= ?',
+      whereArgs: [cutoffIso],
+      orderBy: 'timestamp_utc ASC',
+    );
+
+    var inWindow = rows.map(PriceSnapshot.fromMap).toList();
+    if (maxPoints >= 2 && inWindow.length > maxPoints) {
+      inWindow = downsample(inWindow, maxPoints);
+    }
+
+    if (beforeRows.isNotEmpty) {
+      return [PriceSnapshot.fromMap(beforeRows.first), ...inWindow];
+    }
+    return inWindow;
+  }
+
   /// Fetches every raw price snapshot without downsampling for backup/export.
   Future<List<PriceSnapshot>> getAllSnapshotsRaw() async {
     final db = await database;

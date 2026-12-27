@@ -599,4 +599,27 @@ class AppStrings {
       isArabic ? 'الكمية قبل الرسوم' : 'Gross Before Fee';
   String get txActualTotalLydLabel =>
       isArabic ? 'الإجمالي الفعلي بالدينار' : 'Actual Total (LYD)';
+
+  // v2.9.0 Binance-Style Portfolio Sparkline & Scrubbing Curve
+  String get estTotalValue =>
+      isArabic ? 'القيمة الإجمالية المقدرة' : 'Est. Total Value';
+  String get todaysPnl =>
+      isArabic ? 'أرباح وخسائر اليوم' : "Today's PNL";
+  String get modeLydShort => isArabic ? 'د.ل' : 'LYD';
+  String get modeUsdtShort => 'USDT';
+  String get modePnlShort => isArabic ? 'الربح' : 'P&L';
+  String get modeLydTitle =>
+      isArabic ? 'القيمة الإجمالية المقدرة' : 'Est. Total Value';
+  String get modeUsdtTitle =>
+      isArabic ? 'إجمالي رصيد المحفظة' : 'Total USDT Balance';
+  String get modePnlTitle =>
+      isArabic ? 'صافي الربح والخسارة' : 'Net Profit & Loss';
+  String get tf1d => isArabic ? '1 يوم' : '1D';
+  String get tf7d => isArabic ? '7 أيام' : '7D';
+  String get tf1m => isArabic ? '1 شهر' : '1M';
+  String get tf6m => isArabic ? '6 أشهر' : '6M';
+  String get tf1y => isArabic ? '1 سنة' : '1Y';
+  String get scrubToInspect => isArabic
+      ? 'اسحب على المنحنى لاستعراض القيمة التاريخية'
+      : 'Drag across curve to inspect history';
 }
