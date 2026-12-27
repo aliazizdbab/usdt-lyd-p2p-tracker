@@ -9,6 +9,7 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -18,6 +19,7 @@ import kotlin.math.max
 
 object ReceiptOcrHelper {
     const val CHANNEL_NAME = "ly.p2p.usdt_lyd_tracker/receipt_ocr"
+    private const val TAG = "ReceiptOCR"
 
     fun scanImage(
         context: Context,
@@ -25,75 +27,98 @@ object ReceiptOcrHelper {
         onSuccess: (Map<String, Any?>) -> Unit,
         onError: (String) -> Unit
     ) {
-        val file = File(imagePath)
-        if (!file.exists()) {
-            onError("Image file not found: $imagePath")
-            return
-        }
-
-        val fileModifiedMs = file.lastModified()
-        val inputImage: InputImage
         try {
-            inputImage = InputImage.fromFilePath(context, Uri.fromFile(file))
-        } catch (e: Exception) {
-            onError("Failed to load image: ${e.message}")
-            return
-        }
+            val file = File(imagePath)
+            if (!file.exists()) {
+                Log.e(TAG, "Image file not found: $imagePath")
+                onError("Image file not found: $imagePath")
+                return
+            }
 
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        recognizer.process(inputImage)
-            .addOnSuccessListener { visionText ->
-                var bitmap: Bitmap? = null
-                try {
-                    val orientedDims = readOrientedDimensions(file)
-                    val imgWidth = max(1, orientedDims.first)
-                    val imgHeight = max(1, orientedDims.second)
+            val fileModifiedMs = file.lastModified()
+            Log.i(TAG, "Scanning image: $imagePath (${file.length()} bytes)")
 
-                    bitmap = decodeScaledOrientedBitmap(file, maxSide = 1280)
-                    val linesList = mutableListOf<Map<String, Any>>()
+            val orientedBitmap = decodeScaledOrientedBitmap(file, maxSide = 1920)
+            val inputImage: InputImage
+            val imgWidth: Int
+            val imgHeight: Int
 
-                    for (block in visionText.textBlocks) {
-                        for (line in block.lines) {
-                            val box = line.boundingBox ?: continue
-                            val left = (box.left.toDouble() / imgWidth).coerceIn(0.0, 1.0)
-                            val top = (box.top.toDouble() / imgHeight).coerceIn(0.0, 1.0)
-                            val right = (box.right.toDouble() / imgWidth).coerceIn(0.0, 1.0)
-                            val bottom = (box.bottom.toDouble() / imgHeight).coerceIn(0.0, 1.0)
-                            val colorHint = bitmap?.let { sampleRowBandColor(it, top, bottom) } ?: "neutral"
+            if (orientedBitmap != null) {
+                inputImage = InputImage.fromBitmap(orientedBitmap, 0)
+                imgWidth = max(1, orientedBitmap.width)
+                imgHeight = max(1, orientedBitmap.height)
+                Log.i(TAG, "Using InputImage.fromBitmap ${imgWidth}x${imgHeight}")
+            } else {
+                inputImage = InputImage.fromFilePath(context, Uri.fromFile(file))
+                val dims = readOrientedDimensions(file)
+                imgWidth = max(1, dims.first)
+                imgHeight = max(1, dims.second)
+                Log.i(TAG, "Fallback InputImage.fromFilePath ${imgWidth}x${imgHeight}")
+            }
 
-                            linesList.add(
-                                mapOf(
-                                    "text" to line.text,
-                                    "left" to left,
-                                    "top" to top,
-                                    "right" to right,
-                                    "bottom" to bottom,
-                                    "colorHint" to colorHint
+            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            recognizer.process(inputImage)
+                .addOnSuccessListener { visionText ->
+                    try {
+                        val linesList = mutableListOf<Map<String, Any>>()
+                        for (block in visionText.textBlocks) {
+                            for (line in block.lines) {
+                                val box = line.boundingBox ?: continue
+                                val left = (box.left.toDouble() / imgWidth).coerceIn(0.0, 1.0)
+                                val top = (box.top.toDouble() / imgHeight).coerceIn(0.0, 1.0)
+                                val right = (box.right.toDouble() / imgWidth).coerceIn(0.0, 1.0)
+                                val bottom = (box.bottom.toDouble() / imgHeight).coerceIn(0.0, 1.0)
+                                val colorHint = orientedBitmap?.let {
+                                    sampleRowBandColor(it, left, top, right, bottom)
+                                } ?: "neutral"
+
+                                linesList.add(
+                                    mapOf(
+                                        "text" to line.text,
+                                        "left" to left,
+                                        "top" to top,
+                                        "right" to right,
+                                        "bottom" to bottom,
+                                        "colorHint" to colorHint
+                                    )
                                 )
-                            )
+                            }
                         }
-                    }
 
-                    onSuccess(
-                        mapOf(
-                            "width" to imgWidth,
-                            "height" to imgHeight,
-                            "fileModifiedMs" to fileModifiedMs,
-                            "fullText" to visionText.text,
-                            "lines" to linesList
+                        Log.i(TAG, "OCR succeeded: ${linesList.size} lines")
+                        for ((i, l) in linesList.withIndex()) {
+                            val topStr = "%.3f".format(l["top"] as Double)
+                            val leftStr = "%.3f".format(l["left"] as Double)
+                            Log.i(TAG, "  [$i] t=$topStr l=$leftStr c=${l["colorHint"]} | ${l["text"]}")
+                        }
+
+                        onSuccess(
+                            mapOf(
+                                "width" to imgWidth,
+                                "height" to imgHeight,
+                                "fileModifiedMs" to fileModifiedMs,
+                                "fullText" to visionText.text,
+                                "lines" to linesList
+                            )
                         )
-                    )
-                } catch (e: Exception) {
-                    onError("Failed to process OCR result: ${e.message}")
-                } finally {
-                    bitmap?.recycle()
-                    recognizer.close()
+                    } catch (t: Throwable) {
+                        Log.e(TAG, "Failed to process OCR result", t)
+                        onError("OCR process error: ${t.javaClass.simpleName}: ${t.message}")
+                    } finally {
+                        orientedBitmap?.recycle()
+                        recognizer.close()
+                    }
                 }
-            }
-            .addOnFailureListener { e ->
-                recognizer.close()
-                onError("OCR failed: ${e.message}")
-            }
+                .addOnFailureListener { e ->
+                    Log.e(TAG, "ML Kit OCR failure", e)
+                    orientedBitmap?.recycle()
+                    recognizer.close()
+                    onError("OCR failed: ${e.javaClass.simpleName}: ${e.message}")
+                }
+        } catch (t: Throwable) {
+            Log.e(TAG, "scanImage crashed", t)
+            onError("OCR crash: ${t.javaClass.simpleName}: ${t.message}")
+        }
     }
 
     private fun readExifOrientation(file: File): Int {
@@ -159,16 +184,25 @@ object ReceiptOcrHelper {
                 raw.recycle()
             }
             rotated
-        } catch (_: Exception) {
+        } catch (t: Throwable) {
+            Log.e(TAG, "decodeScaledOrientedBitmap failed", t)
             null
         }
     }
 
-    private fun sampleRowBandColor(bitmap: Bitmap, topNorm: Double, bottomNorm: Double): String {
+    private fun sampleRowBandColor(
+        bitmap: Bitmap,
+        leftNorm: Double,
+        topNorm: Double,
+        rightNorm: Double,
+        bottomNorm: Double
+    ): String {
         val w = bitmap.width
         val h = bitmap.height
         if (w <= 0 || h <= 0) return "neutral"
 
+        val xStart = ((leftNorm - 0.18).coerceAtLeast(0.0) * w).toInt().coerceIn(0, w - 1)
+        val xEnd = ((rightNorm + 0.18).coerceAtMost(1.0) * w).toInt().coerceIn(xStart, w - 1)
         val yStart = (topNorm * h).toInt().coerceIn(0, h - 1)
         val yEnd = (bottomNorm * h).toInt().coerceIn(yStart, h - 1)
         var greenCount = 0
@@ -177,15 +211,15 @@ object ReceiptOcrHelper {
         val yStep = max(1, (yEnd - yStart) / 14)
         var y = yStart
         while (y <= yEnd) {
-            var x = 0
-            while (x < w) {
+            var x = xStart
+            while (x <= xEnd) {
                 val px = bitmap.getPixel(x, y)
                 val r = Color.red(px)
                 val g = Color.green(px)
                 val b = Color.blue(px)
-                if (g > 110 && (g - r) > 30 && (g - b) > 10) {
+                if (g > 120 && (g - r) > 35 && (g - b) > 10) {
                     greenCount++
-                } else if (r > 125 && (r - g) > 35 && (r - b) > 25) {
+                } else if (r > 150 && g < 115 && (r - g) > 65 && (r - b) > 20) {
                     redCount++
                 }
                 x += 4
@@ -194,14 +228,15 @@ object ReceiptOcrHelper {
         }
 
         return when {
-            greenCount >= 18 && greenCount > redCount * 1.5 -> "green"
-            redCount >= 18 && redCount > greenCount * 1.5 -> "red"
+            greenCount >= 10 && greenCount > redCount * 1.5 -> "green"
+            redCount >= 10 && redCount > greenCount * 1.5 -> "red"
             else -> "neutral"
         }
     }
 
     fun copySharedUrisToCache(context: Context, intent: Intent?): List<String> {
         if (intent == null) return emptyList()
+        Log.i(TAG, "Incoming intent action=${intent.action} type=${intent.type}")
         val uris = mutableListOf<Uri>()
         when (intent.action) {
             Intent.ACTION_SEND -> {
@@ -218,7 +253,20 @@ object ReceiptOcrHelper {
             else -> return emptyList()
         }
 
-        if (uris.isEmpty()) return emptyList()
+        if (uris.isEmpty()) {
+            val clip = intent.clipData
+            if (clip != null) {
+                for (i in 0 until clip.itemCount) {
+                    clip.getItemAt(i)?.uri?.let { uris.add(it) }
+                }
+                Log.i(TAG, "Extracted ${uris.size} URI(s) from intent.clipData fallback")
+            }
+        }
+
+        if (uris.isEmpty()) {
+            Log.w(TAG, "No URIs found in share intent")
+            return emptyList()
+        }
         val dir = File(context.cacheDir, "shared_receipts")
         if (!dir.exists()) {
             dir.mkdirs()
@@ -235,10 +283,13 @@ object ReceiptOcrHelper {
                     }
                 }
                 if (outFile.exists() && outFile.length() > 0) {
+                    Log.i(TAG, "Copied shared URI -> ${outFile.absolutePath} (${outFile.length()} bytes)")
                     copiedPaths.add(outFile.absolutePath)
+                } else {
+                    Log.e(TAG, "Copied shared file is empty for uri=$uri")
                 }
-            } catch (_: Exception) {
-                // Skip unreadable URI gracefully
+            } catch (t: Throwable) {
+                Log.e(TAG, "Failed to copy shared URI=$uri", t)
             }
         }
         return copiedPaths

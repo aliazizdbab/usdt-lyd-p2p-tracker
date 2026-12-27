@@ -332,17 +332,29 @@ class _WalletScreenState extends State<WalletScreen> {
       ),
     );
 
-    final parsedItems = <({ParsedBinanceReceipt receipt, bool isDuplicate})>[];
+    final parsedItems =
+        <({ParsedBinanceReceipt receipt, bool isDuplicate, String? error})>[];
     try {
       for (final path in paths) {
         try {
           final scan = await ReceiptOcrBridge.scanImage(path);
           final parsed = BinanceReceiptParser.parse(scan);
+          debugPrint(
+            '[ReceiptOCR] path=$path lines=${scan.lines.length} '
+            'kind=${parsed.screenKind.name} valid=${parsed.isValid} '
+            'type=${parsed.type.name} lyd=${parsed.totalLyd} '
+            'price=${parsed.priceLyd} gross=${parsed.grossUsdt} '
+            'net=${parsed.netUsdt} fee=${parsed.feeUsdt} '
+            'warn=${parsed.warningCode}',
+          );
           final dup = parsed.isValid
               ? BinanceReceiptParser.findDuplicate(parsed, widget.transactions)
               : null;
-          parsedItems.add((receipt: parsed, isDuplicate: dup != null));
-        } catch (_) {
+          parsedItems.add(
+            (receipt: parsed, isDuplicate: dup != null, error: null),
+          );
+        } catch (e, st) {
+          debugPrint('[ReceiptOCR] scan error for $path: $e\n$st');
           parsedItems.add((
             receipt: ParsedBinanceReceipt(
               imagePath: path,
@@ -361,6 +373,7 @@ class _WalletScreenState extends State<WalletScreen> {
               warningCode: 'incomplete',
             ),
             isDuplicate: false,
+            error: '$e',
           ));
         }
       }
@@ -375,9 +388,13 @@ class _WalletScreenState extends State<WalletScreen> {
     if (parsedItems.length == 1) {
       final item = parsedItems.first;
       if (!item.receipt.isValid) {
+        final msg = item.error != null
+            ? '${s.receiptParseFailed}\n(${item.error})'
+            : s.receiptParseFailed;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(s.receiptParseFailed),
+            duration: const Duration(seconds: 6),
+            content: Text(msg),
             action: SnackBarAction(
               label: s.addTxClassicTitle,
               textColor: AppColors.binanceGold,
@@ -406,7 +423,10 @@ class _WalletScreenState extends State<WalletScreen> {
         textDirection: s.isArabic ? TextDirection.rtl : TextDirection.ltr,
         child: _BatchReceiptReviewSheet(
           strings: s,
-          items: parsedItems,
+          items: [
+            for (final it in parsedItems)
+              (receipt: it.receipt, isDuplicate: it.isDuplicate),
+          ],
           liveBuyPrice: widget.liveBuyPrice,
           liveSellPrice: widget.liveSellPrice,
         ),

@@ -297,6 +297,118 @@ void main() {
       expect(parsed.warningCode, 'incomplete');
     });
   });
+
+  group('Real ML Kit emulator OCR outputs', () {
+    test('parses real ML Kit output for test_1_buy.jpg (Arabic BUY preview)', () {
+      final scan = OcrScanResult(
+        imagePath: '/tmp/test_1_buy.jpg',
+        width: 478,
+        height: 1024,
+        fullText: '',
+        lines: [
+          _line('(100', top: 0.016, left: 0.040),
+          _line('asl s LYDX', top: 0.215, left: 0.077),
+          _line('USDT 42.78', top: 0.307, left: 0.073),
+          _line('LYD 500', top: 0.726, left: 0.040),
+          _line('LYD 11.67', top: 0.767, left: 0.040),
+          _line('USDT 42.78', top: 0.803, left: 0.040),
+          _line('USDT Alys o', top: 0.045, left: 0.364),
+          _line('LYD 11.67 ya', top: 0.080, left: 0.425),
+          _line('USDT 42.84', top: 0.837, left: 0.040),
+          _line('USDT 0.06-', top: 0.866, left: 0.038),
+          _line('VD 5:57', top: 0.013, left: 0.766),
+          _line('USDT Jly LYD Jsla', top: 0.149, left: 0.571),
+          _line('500', top: 0.203, left: 0.768),
+          _line('10-11928 LYD', top: 0.272, left: 0.682),
+          _line('USDT ss', top: 0.762, left: 0.816),
+        ],
+      );
+      final parsed = BinanceReceiptParser.parse(scan, fallbackNowUtc: fallbackNow);
+      expect(parsed.screenKind, ReceiptScreenKind.orderPreview);
+      expect(parsed.isValid, isTrue);
+      expect(parsed.type, WalletTxType.buy);
+      expect(parsed.totalLyd, closeTo(500.0, 1e-6));
+      expect(parsed.priceLyd, closeTo(11.67, 1e-6));
+      expect(parsed.grossUsdt, closeTo(42.84, 1e-6));
+      expect(parsed.netUsdt, closeTo(42.78, 1e-6));
+      expect(parsed.feeUsdt, closeTo(0.06, 1e-6));
+      expect(parsed.mathVerified, isTrue);
+      expect(parsed.warningCode, isNull);
+    });
+
+    test('parses real ML Kit output for test_2_sell.jpg (Arabic SELL preview)', () {
+      final scan = OcrScanResult(
+        imagePath: '/tmp/test_2_sell.jpg',
+        width: 486,
+        height: 1024,
+        fullText: '',
+        lines: [
+          _line('(100,', top: 0.015, left: 0.039),
+          _line('JS1 USDTX', top: 0.216, left: 0.074),
+          _line('LYD 3491.3', top: 0.349, left: 0.076),
+          _line('0018***0350', top: 0.437, left: 0.144),
+          _line('LYD 3491.3', top: 0.738, left: 0.039),
+          _line('LYD 11.64', top: 0.780, left: 0.039),
+          _line('USDT 300', top: 0.813, left: 0.037),
+          _line('USDT 299.94', top: 0.852, left: 0.039),
+          _line('USDT 0.06', top: 0.886, left: 0.039),
+          _line('USDT', top: 0.047, left: 0.407),
+          _line('SLYD 11.64 yaul', top: 0.083, left: 0.377),
+          _line('300', top: 0.206, left: 0.765),
+          _line('usDT 44.,56621371 el', top: 0.308, left: 0.607),
+          _line('SAEDASARFEEL', top: 0.593, left: 0.716),
+          _line('USDT s', top: 0.776, left: 0.819),
+        ],
+      );
+      final parsed = BinanceReceiptParser.parse(scan, fallbackNowUtc: fallbackNow);
+      expect(parsed.screenKind, ReceiptScreenKind.orderPreview);
+      expect(parsed.isValid, isTrue);
+      expect(parsed.type, WalletTxType.sell);
+      expect(parsed.totalLyd, closeTo(3491.3, 1e-6));
+      expect(parsed.priceLyd, closeTo(11.64, 1e-6));
+      expect(parsed.grossUsdt, closeTo(299.94, 1e-6));
+      expect(parsed.netUsdt, closeTo(300.0, 1e-6));
+      expect(parsed.feeUsdt, closeTo(0.06, 1e-6));
+      expect(parsed.counterparty, 'SAEDASARFEEL');
+      expect(parsed.mathVerified, isTrue);
+      expect(parsed.warningCode, isNull);
+    });
+
+    test('parses real ML Kit output for test_3_completed.jpg (Arabic completed BUY)', () {
+      final scan = OcrScanResult(
+        imagePath: '/tmp/test_3_completed.jpg',
+        width: 478,
+        height: 1024,
+        fullText: '',
+        lines: [
+          _line('45', top: 0.015, left: 0.046),
+          _line('LYD 142', top: 0.290, left: 0.075),
+          _line('LYD 11.71', top: 0.323, left: 0.075),
+          _line('USDT 12.06', top: 0.364, left: 0.075),
+          _line('USDT 12.12', top: 0.395, left: 0.075),
+          _line('USDT 0.06-', top: 0.424, left: 0.075),
+          _line('USDT 12.06+', top: 0.125, left: 0.301),
+          _line('LYD a Jg', top: 0.465, left: 0.086),
+          _line('22970470440126742528', top: 0.523, left: 0.128),
+          _line('ABRAHEEMHASAN', top: 0.604, left: 0.075),
+          _line('USDT Ass', top: 0.240, left: 0.745, colorHint: 'neutral'),
+        ],
+      );
+      final parsed = BinanceReceiptParser.parse(scan, fallbackNowUtc: fallbackNow);
+      expect(parsed.screenKind, ReceiptScreenKind.completedOrder);
+      expect(parsed.isValid, isTrue);
+      expect(parsed.type, WalletTxType.buy);
+      expect(parsed.totalLyd, closeTo(142.0, 1e-6));
+      expect(parsed.priceLyd, closeTo(11.71, 1e-6));
+      expect(parsed.grossUsdt, closeTo(12.12, 1e-6));
+      expect(parsed.netUsdt, closeTo(12.06, 1e-6));
+      expect(parsed.feeUsdt, closeTo(0.06, 1e-6));
+      expect(parsed.orderNo, '22970470440126742528');
+      expect(parsed.counterparty, 'ABRAHEEMHASAN');
+      expect(parsed.mathVerified, isTrue);
+      expect(parsed.warningCode, isNull);
+    });
+  });
 }
 
 DateTime tupleNoOrderTs(DateTime ts) => ts.add(const Duration(minutes: 3));
