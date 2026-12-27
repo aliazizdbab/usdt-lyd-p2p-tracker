@@ -2,7 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:usdt_lyd_tracker/models/app_settings.dart';
 import 'package:usdt_lyd_tracker/models/lydollar_models.dart';
 import 'package:usdt_lyd_tracker/models/price_snapshot.dart';
+import 'package:usdt_lyd_tracker/models/wallet_transaction.dart';
 import 'package:usdt_lyd_tracker/services/currency_converter_engine.dart';
+import 'package:usdt_lyd_tracker/services/wallet_calculator.dart';
 
 void main() {
   final now = DateTime.utc(2026, 12, 26, 16);
@@ -171,5 +173,76 @@ void main() {
     expect(restored.calcCommMode, 'fixed');
     expect(restored.calcCommCurrency, 'usdt');
     expect(restored.calcCommValue, 2.5);
+  });
+
+  group('WalletCalculator.resolveInput Binance receipt modes', () {
+    test('buy byLydTotal: 142 LYD @ 11.71, fee 0.06 USDT', () {
+      final r = WalletCalculator.resolveInput(
+        type: WalletTxType.buy,
+        mode: TxEntryMode.byLydTotal,
+        inputValue: 142.0,
+        priceLyd: 11.71,
+        feeAmount: 0.06,
+        feeCurrency: FeeCurrency.usdt,
+      );
+      expect(r.totalLyd, closeTo(142.0, 0.01));
+      expect(r.grossUsdt, closeTo(142.0 / 11.71, 0.0001));
+      expect(r.netWalletUsdtDelta, closeTo((142.0 / 11.71) - 0.06, 0.0001));
+
+      final summary = WalletCalculator.calculate([
+        WalletTransaction(
+          timestampUtc: now,
+          timestampLibya: PriceSnapshot.formatLibyaTime(now),
+          type: WalletTxType.buy,
+          usdtAmount: r.grossUsdt,
+          priceLyd: r.priceLyd,
+          feeAmount: r.feeAmount,
+          feeCurrency: r.feeCurrency,
+        ),
+      ], 11.62);
+      expect(summary.totalInLyd, closeTo(142.0, 0.01));
+      expect(summary.currentUsdt, closeTo((142.0 / 11.71) - 0.06, 0.0001));
+    });
+
+    test('buy byNetUsdt: 12.06 net USDT @ 11.71, fee 0.06 USDT avoids double deduction', () {
+      final r = WalletCalculator.resolveInput(
+        type: WalletTxType.buy,
+        mode: TxEntryMode.byNetUsdt,
+        inputValue: 12.06,
+        priceLyd: 11.71,
+        feeAmount: 0.06,
+        feeCurrency: FeeCurrency.usdt,
+      );
+      expect(r.grossUsdt, closeTo(12.12, 0.0001));
+      expect(r.netWalletUsdtDelta, closeTo(12.06, 0.0001));
+
+      final summary = WalletCalculator.calculate([
+        WalletTransaction(
+          timestampUtc: now,
+          timestampLibya: PriceSnapshot.formatLibyaTime(now),
+          type: WalletTxType.buy,
+          usdtAmount: r.grossUsdt,
+          priceLyd: r.priceLyd,
+          feeAmount: r.feeAmount,
+          feeCurrency: r.feeCurrency,
+        ),
+      ], 11.62);
+      expect(summary.currentUsdt, closeTo(12.06, 0.0001));
+      expect(summary.totalInLyd, closeTo(12.12 * 11.71, 0.01));
+    });
+
+    test('sell byLydTotal: 142 LYD @ 11.71, fee 0.06 USDT', () {
+      final r = WalletCalculator.resolveInput(
+        type: WalletTxType.sell,
+        mode: TxEntryMode.byLydTotal,
+        inputValue: 142.0,
+        priceLyd: 11.71,
+        feeAmount: 0.06,
+        feeCurrency: FeeCurrency.usdt,
+      );
+      expect(r.totalLyd, closeTo(142.0, 0.01));
+      expect(r.grossUsdt, closeTo(142.0 / 11.71, 0.0001));
+      expect(r.netWalletUsdtDelta, closeTo(-((142.0 / 11.71) + 0.06), 0.0001));
+    });
   });
 }

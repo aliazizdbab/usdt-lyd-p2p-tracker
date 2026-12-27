@@ -581,4 +581,22 @@ class AppStrings {
   String get calcEditRateTitle =>
       isArabic ? 'تعديل سعر التحويل مؤقتاً' : 'Override Rate';
   String get calcResetRateBtn => isArabic ? 'السعر الحي' : 'Live Rate';
+
+  // v2.8.2 Binance Receipt-Exact Wallet Entry
+  String get txModeByLyd =>
+      isArabic ? 'بالمبلغ د.ل (بايننس)' : 'By LYD (Binance)';
+  String get txModeGrossUsdt =>
+      isArabic ? 'USDT قبل الرسوم' : 'Gross USDT';
+  String get txModeNetUsdt =>
+      isArabic ? 'USDT الصافي' : 'Net USDT';
+  String get txLydTotalLabel =>
+      isArabic ? 'مبلغ العملة المحلية (د.ل)' : 'Fiat Amount (LYD)';
+  String get txNetAddedLabel =>
+      isArabic ? 'الصافي المضاف لمحفظتك' : 'Net Added to Wallet';
+  String get txNetDeductedLabel =>
+      isArabic ? 'المخصوم من محفظتك' : 'Deducted from Wallet';
+  String get txGrossBeforeFeeLabel =>
+      isArabic ? 'الكمية قبل الرسوم' : 'Gross Before Fee';
+  String get txActualTotalLydLabel =>
+      isArabic ? 'الإجمالي الفعلي بالدينار' : 'Actual Total (LYD)';
 }

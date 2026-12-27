@@ -737,9 +737,11 @@ class _AddEditTxSheet extends StatefulWidget {
 
 class _AddEditTxSheetState extends State<_AddEditTxSheet> {
   late WalletTxType _type;
+  late TxEntryMode _entryMode;
   late FeeCurrency _feeCurrency;
   late DateTime _selectedUtc;
   late final TextEditingController _usdtCtrl;
+  late final TextEditingController _lydTotalCtrl;
   late final TextEditingController _priceCtrl;
   late final TextEditingController _feeCtrl;
   late final TextEditingController _noteCtrl;
@@ -752,10 +754,16 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
     _type = ex?.type ?? WalletTxType.buy;
     _feeCurrency = ex?.feeCurrency ?? FeeCurrency.usdt;
     _selectedUtc = ex?.timestampUtc ?? DateTime.now().toUtc();
+    _entryMode = ex == null && (_type == WalletTxType.buy || _type == WalletTxType.sell)
+        ? TxEntryMode.byLydTotal
+        : TxEntryMode.byGrossUsdt;
 
     final defaultPrice = _suggestedPriceFor(_type);
     _usdtCtrl = TextEditingController(
       text: ex != null ? ex.usdtAmount.toString() : '',
+    );
+    _lydTotalCtrl = TextEditingController(
+      text: ex != null && ex.totalLyd > 0 ? ex.totalLyd.toStringAsFixed(2) : '',
     );
     _priceCtrl = TextEditingController(
       text: ex != null
@@ -768,12 +776,45 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
     _noteCtrl = TextEditingController(text: ex?.note ?? '');
 
     _usdtCtrl.addListener(_refreshPreview);
+    _lydTotalCtrl.addListener(_refreshPreview);
     _priceCtrl.addListener(_refreshPreview);
     _feeCtrl.addListener(_refreshPreview);
   }
 
   void _refreshPreview() {
     if (mounted) setState(() {});
+  }
+
+  ResolvedTxInput _resolveCurrent() {
+    final price = double.tryParse(_priceCtrl.text.trim().replaceAll(',', '.')) ?? 0;
+    final fee = double.tryParse(_feeCtrl.text.trim().replaceAll(',', '.')) ?? 0;
+    final inputVal = _entryMode == TxEntryMode.byLydTotal
+        ? (double.tryParse(_lydTotalCtrl.text.trim().replaceAll(',', '.')) ?? 0)
+        : (double.tryParse(_usdtCtrl.text.trim().replaceAll(',', '.')) ?? 0);
+    return WalletCalculator.resolveInput(
+      type: _type,
+      mode: _entryMode,
+      inputValue: inputVal,
+      priceLyd: price < 0 ? 0 : price,
+      feeAmount: fee < 0 ? 0 : fee,
+      feeCurrency: _feeCurrency,
+    );
+  }
+
+  void _switchEntryMode(TxEntryMode next) {
+    if (next == _entryMode) return;
+    final current = _resolveCurrent();
+    setState(() {
+      _entryMode = next;
+      if (next == TxEntryMode.byLydTotal && current.totalLyd > 0) {
+        _lydTotalCtrl.text = current.totalLyd.toStringAsFixed(2);
+      } else if (next == TxEntryMode.byGrossUsdt && current.grossUsdt > 0) {
+        _usdtCtrl.text = current.grossUsdt.toStringAsFixed(4);
+      } else if (next == TxEntryMode.byNetUsdt && current.netWalletUsdtDelta.abs() > 0) {
+        _usdtCtrl.text = current.netWalletUsdtDelta.abs().toStringAsFixed(4);
+      }
+      _error = null;
+    });
   }
 
   double _suggestedPriceFor(WalletTxType t) {
@@ -786,6 +827,7 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
   @override
   void dispose() {
     _usdtCtrl.dispose();
+    _lydTotalCtrl.dispose();
     _priceCtrl.dispose();
     _feeCtrl.dispose();
     _noteCtrl.dispose();
@@ -814,17 +856,18 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
 
   void _submit() {
     final s = widget.strings;
-    final usdt = double.tryParse(_usdtCtrl.text.trim().replaceAll(',', '.')) ?? 0;
     final price = double.tryParse(_priceCtrl.text.trim().replaceAll(',', '.')) ?? 0;
-    final fee = double.tryParse(_feeCtrl.text.trim().replaceAll(',', '.')) ?? 0;
-
-    if (usdt <= 0) {
-      setState(() => _error = s.invalidAmount);
-      return;
-    }
-    final priceRequired = _type == WalletTxType.buy || _type == WalletTxType.sell;
+    final priceRequired = _type == WalletTxType.buy ||
+        _type == WalletTxType.sell ||
+        _entryMode == TxEntryMode.byLydTotal;
     if (priceRequired && price <= 0) {
       setState(() => _error = s.invalidPrice);
+      return;
+    }
+
+    final resolved = _resolveCurrent();
+    if (resolved.grossUsdt <= 0) {
+      setState(() => _error = s.invalidAmount);
       return;
     }
 
@@ -833,10 +876,10 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
       timestampUtc: _selectedUtc,
       timestampLibya: PriceSnapshot.formatLibyaTime(_selectedUtc),
       type: _type,
-      usdtAmount: usdt,
-      priceLyd: price < 0 ? 0 : price,
-      feeAmount: fee < 0 ? 0 : fee,
-      feeCurrency: _feeCurrency,
+      usdtAmount: resolved.grossUsdt,
+      priceLyd: resolved.priceLyd,
+      feeAmount: resolved.feeAmount,
+      feeCurrency: resolved.feeCurrency,
       note: _noteCtrl.text.trim(),
     );
     Navigator.pop(context, tx);
@@ -845,14 +888,9 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
   @override
   Widget build(BuildContext context) {
     final s = widget.strings;
-    final usdt = double.tryParse(_usdtCtrl.text.trim().replaceAll(',', '.')) ?? 0;
-    final price = double.tryParse(_priceCtrl.text.trim().replaceAll(',', '.')) ?? 0;
-    final fee = double.tryParse(_feeCtrl.text.trim().replaceAll(',', '.')) ?? 0;
-    final lydFee = _feeCurrency == FeeCurrency.lyd ? fee : 0.0;
-    final preview = (_type == WalletTxType.buy || _type == WalletTxType.deposit)
-        ? (usdt * price) + lydFee
-        : ((usdt * price) - lydFee).clamp(0, double.infinity);
-
+    final resolved = _resolveCurrent();
+    final isInflow = _type == WalletTxType.buy || _type == WalletTxType.deposit;
+    final showEntryModes = _type == WalletTxType.buy || _type == WalletTxType.sell;
     final suggested = _suggestedPriceFor(_type);
     final lyStr = PriceSnapshot.formatLibyaTime(_selectedUtc);
 
@@ -906,6 +944,9 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                         onTap: () {
                           setState(() {
                             _type = t;
+                            if (t == WalletTxType.deposit || t == WalletTxType.withdraw) {
+                              _entryMode = TxEntryMode.byGrossUsdt;
+                            }
                             if (widget.existing == null) {
                               final p = _suggestedPriceFor(t);
                               if (p > 0) _priceCtrl.text = p.toStringAsFixed(2);
@@ -944,20 +985,92 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                   );
                 }).toList(),
               ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _usdtCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(
-                  labelText: s.amountUsdt,
-                  prefixIcon: const Icon(Icons.monetization_on_outlined),
-                  filled: true,
-                  fillColor: AppColors.surfaceElevated,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
+              if (showEntryModes) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    for (final pair in [
+                      (TxEntryMode.byLydTotal, s.txModeByLyd),
+                      (TxEntryMode.byNetUsdt, s.txModeNetUsdt),
+                      (TxEntryMode.byGrossUsdt, s.txModeGrossUsdt),
+                    ])
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => _switchEntryMode(pair.$1),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: 6,
+                                horizontal: 4,
+                              ),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: _entryMode == pair.$1
+                                    ? AppColors.binanceGoldSoft
+                                    : AppColors.surfaceElevated,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: _entryMode == pair.$1
+                                      ? AppColors.binanceGold
+                                      : AppColors.border,
+                                ),
+                              ),
+                              child: Text(
+                                pair.$2,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: _entryMode == pair.$1
+                                      ? AppColors.binanceGold
+                                      : AppColors.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 12),
+              if (_entryMode == TxEntryMode.byLydTotal)
+                TextField(
+                  controller: _lydTotalCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: s.txLydTotalLabel,
+                    prefixIcon: const Icon(Icons.payments_outlined),
+                    suffixText: s.lyd,
+                    filled: true,
+                    fillColor: AppColors.surfaceElevated,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                )
+              else
+                TextField(
+                  controller: _usdtCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: _entryMode == TxEntryMode.byNetUsdt
+                        ? s.txModeNetUsdt
+                        : s.txModeGrossUsdt,
+                    prefixIcon: const Icon(Icons.monetization_on_outlined),
+                    suffixText: 'USDT',
+                    filled: true,
+                    fillColor: AppColors.surfaceElevated,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                 ),
-              ),
               const SizedBox(height: 10),
               TextField(
                 controller: _priceCtrl,
@@ -1085,24 +1198,76 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                     color: AppColors.binanceGold.withValues(alpha: 0.4),
                   ),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                child: Column(
                   children: [
-                    Text(
-                      s.totalPreview,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        color: AppColors.textPrimary,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          s.txActualTotalLydLabel,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          '${resolved.totalLyd.toStringAsFixed(2)} ${s.lyd}',
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w900,
+                            color: AppColors.binanceGold,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
                     ),
-                    Text(
-                      '${preview.toStringAsFixed(2)} ${s.lyd}',
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w900,
-                        color: AppColors.binanceGold,
-                      ),
+                    const SizedBox(height: 4),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          s.txGrossBeforeFeeLabel,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        Text(
+                          '${resolved.grossUsdt.toStringAsFixed(4)} USDT',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textSecondary,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          isInflow ? s.txNetAddedLabel : s.txNetDeductedLabel,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        Text(
+                          '${resolved.netWalletUsdtDelta >= 0 ? '+' : ''}${resolved.netWalletUsdtDelta.toStringAsFixed(4)} USDT',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                            color: isInflow
+                                ? AppColors.buyGreen
+                                : AppColors.sellRed,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),

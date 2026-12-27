@@ -55,8 +55,102 @@ class WalletSummary {
   final List<EvaluatedTransaction> evaluatedTransactions;
 }
 
+enum TxEntryMode { byLydTotal, byGrossUsdt, byNetUsdt }
+
+class ResolvedTxInput {
+  const ResolvedTxInput({
+    required this.grossUsdt,
+    required this.netWalletUsdtDelta,
+    required this.totalLyd,
+    required this.priceLyd,
+    required this.feeAmount,
+    required this.feeCurrency,
+  });
+
+  /// Gross USDT stored on [WalletTransaction.usdtAmount] so [calculate]
+  /// produces exact LYD cost/proceeds and exact net wallet balance.
+  final double grossUsdt;
+
+  /// Positive for buy/deposit added to wallet, negative for sell/withdraw deducted.
+  final double netWalletUsdtDelta;
+
+  /// Actual fiat LYD paid (buy/deposit) or received (sell/withdraw).
+  final double totalLyd;
+
+  final double priceLyd;
+  final double feeAmount;
+  final FeeCurrency feeCurrency;
+}
+
 class WalletCalculator {
   WalletCalculator._();
+
+  static ResolvedTxInput resolveInput({
+    required WalletTxType type,
+    required TxEntryMode mode,
+    required double inputValue,
+    required double priceLyd,
+    required double feeAmount,
+    required FeeCurrency feeCurrency,
+  }) {
+    final safeVal = math.max(0.0, inputValue);
+    final safePrice = math.max(0.0, priceLyd);
+    final safeFee = math.max(0.0, feeAmount);
+    final isInflow = type == WalletTxType.buy || type == WalletTxType.deposit;
+    final usdtFee = feeCurrency == FeeCurrency.usdt ? safeFee : 0.0;
+    final lydFee = feeCurrency == FeeCurrency.lyd ? safeFee : 0.0;
+
+    double grossUsdt = 0.0;
+    double netDelta = 0.0;
+    double totalLyd = 0.0;
+
+    switch (mode) {
+      case TxEntryMode.byLydTotal:
+        if (safePrice > 0) {
+          if (isInflow) {
+            grossUsdt = feeCurrency == FeeCurrency.lyd
+                ? math.max(0.0, (safeVal - lydFee) / safePrice)
+                : safeVal / safePrice;
+            netDelta = math.max(0.0, grossUsdt - usdtFee);
+            totalLyd = safeVal;
+          } else {
+            grossUsdt = feeCurrency == FeeCurrency.lyd
+                ? (safeVal + lydFee) / safePrice
+                : safeVal / safePrice;
+            netDelta = -(grossUsdt + usdtFee);
+            totalLyd = safeVal;
+          }
+        }
+      case TxEntryMode.byGrossUsdt:
+        grossUsdt = safeVal;
+        if (isInflow) {
+          netDelta = math.max(0.0, grossUsdt - usdtFee);
+          totalLyd = (grossUsdt * safePrice) + lydFee;
+        } else {
+          netDelta = -(grossUsdt + usdtFee);
+          totalLyd = math.max(0.0, (grossUsdt * safePrice) - lydFee);
+        }
+      case TxEntryMode.byNetUsdt:
+        if (isInflow) {
+          grossUsdt = safeVal + usdtFee;
+          netDelta = safeVal;
+          totalLyd = (grossUsdt * safePrice) + lydFee;
+        } else {
+          grossUsdt = math.max(0.0, safeVal - usdtFee);
+          netDelta = -safeVal;
+          totalLyd = math.max(0.0, (grossUsdt * safePrice) - lydFee);
+        }
+    }
+
+    return ResolvedTxInput(
+      grossUsdt: grossUsdt,
+      netWalletUsdtDelta: netDelta,
+      totalLyd: totalLyd,
+      priceLyd: safePrice,
+      feeAmount: safeFee,
+      feeCurrency: feeCurrency,
+    );
+  }
 
   static WalletSummary calculate(
     List<WalletTransaction> transactions,
