@@ -72,6 +72,38 @@ String buildProTradingViewHtml(String libJs) {
     white-space: nowrap;
     box-shadow: 0 2px 8px rgba(0,0,0,0.4);
   }
+  #y-crosshair-tag {
+    position: absolute;
+    right: 0;
+    top: 0;
+    z-index: 16;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 62px;
+    padding: 3px 6px;
+    background: #F1F5F9;
+    color: #0B0E14;
+    border-radius: 6px 0 0 6px;
+    border-left: 2px solid #F0B90B;
+    box-shadow: -2px 2px 8px rgba(0,0,0,0.45);
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.18;
+  }
+  #y-crosshair-tag .yct-price {
+    font-size: 10.5px;
+    font-weight: 900;
+    color: #0B0E14;
+  }
+  #y-crosshair-tag .yct-pct {
+    font-size: 9px;
+    font-weight: 800;
+    color: #334155;
+  }
+  #y-crosshair-tag .yct-pct.up { color: #059669; }
+  #y-crosshair-tag .yct-pct.dn { color: #DC2626; }
   .sub-pane {
     flex: 0 0 88px;
     position: relative;
@@ -103,6 +135,7 @@ String buildProTradingViewHtml(String libJs) {
       <svg id="draw-svg"></svg>
       <div id="draw-overlay"></div>
       <div id="draw-banner"></div>
+      <div id="y-crosshair-tag"><span class="yct-price">--</span><span class="yct-pct">--</span></div>
     </div>
     <div id="rsi-pane" class="sub-pane">
       <div class="sub-label">RSI (14)</div>
@@ -123,16 +156,29 @@ String buildProTradingViewHtml(String libJs) {
   const drawSvg = document.getElementById('draw-svg');
   const drawOverlay = document.getElementById('draw-overlay');
   const drawBanner = document.getElementById('draw-banner');
+  const yTag = document.getElementById('y-crosshair-tag');
+  const yTagPrice = yTag.querySelector('.yct-price');
+  const yTagPct = yTag.querySelector('.yct-pct');
   const rsiPane = document.getElementById('rsi-pane');
   const rsiCanvas = document.getElementById('rsi-canvas');
   const macdPane = document.getElementById('macd-pane');
   const macdCanvas = document.getElementById('macd-canvas');
+
+  const fmtLibyaTick = (sec, tickType) => {
+    const d = new Date((Number(sec) + 7200) * 1000);
+    const pad = (n) => String(n).padStart(2, '0');
+    if (tickType <= 2) return `${pad(d.getUTCMonth()+1)}/${pad(d.getUTCDate())}`;
+    return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  };
 
   const chartOpts = (showTimeAxis) => ({
     layout: {
       background: { color: '#0E131D' },
       textColor: '#8E9AAF',
       fontSize: 10,
+    },
+    localization: {
+      timeFormatter: (t) => fmtTime(Number(t)),
     },
     grid: {
       vertLines: { color: 'rgba(38,48,66,0.35)' },
@@ -147,11 +193,12 @@ String buildProTradingViewHtml(String libJs) {
       timeVisible: true,
       secondsVisible: false,
       visible: showTimeAxis,
+      tickMarkFormatter: (t, tickType) => fmtLibyaTick(t, tickType),
     },
     crosshair: {
       mode: LightweightCharts.CrosshairMode.Normal,
       vertLine: { color: 'rgba(240,185,11,0.55)', labelBackgroundColor: '#263042' },
-      horzLine: { color: 'rgba(240,185,11,0.55)', labelBackgroundColor: '#F0B90B' },
+      horzLine: { color: 'rgba(240,185,11,0.65)', labelVisible: false, labelBackgroundColor: '#F0B90B' },
     },
     handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
     handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
@@ -415,8 +462,50 @@ String buildProTradingViewHtml(String libJs) {
   }
 
   chart.subscribeCrosshairMove((param) => {
-    if (!param || !param.time || !param.seriesData || param.seriesData.size === 0) {
+    // Update Binance-style two-line floating Y-axis tag (price + % vs live)
+    if (!param || !param.point || !Number.isFinite(param.point.y) || !primarySeries) {
+      yTag.style.display = 'none';
       if (defaultLegendHtml) legendBar.innerHTML = defaultLegendHtml;
+      return;
+    }
+
+    const mh = mainWrap.clientHeight || 200;
+    const yPrice = primarySeries.coordinateToPrice(param.point.y);
+    let yPctStr = '';
+    if (Number.isFinite(yPrice)) {
+      yTagPrice.textContent = fmtVal(yPrice);
+      yTagPct.className = 'yct-pct';
+      if (cfg.percentMode) {
+        const baseLive = Number.isFinite(primaryLive) ? primaryLive : 0;
+        const diffPct = yPrice - baseLive;
+        const sign = diffPct >= 0 ? '+' : '';
+        yPctStr = `${sign}${diffPct.toFixed(2)}%`;
+        yTagPct.textContent = yPctStr;
+        yTagPct.classList.add(diffPct >= 0 ? 'up' : 'dn');
+      } else if (Number.isFinite(primaryLive) && primaryLive > 0) {
+        const pct = ((yPrice - primaryLive) / primaryLive) * 100;
+        const sign = pct >= 0 ? '+' : '';
+        yPctStr = `${sign}${pct.toFixed(2)}%`;
+        yTagPct.textContent = yPctStr;
+        yTagPct.classList.add(pct >= 0 ? 'up' : 'dn');
+      } else {
+        yTagPct.textContent = '--';
+      }
+      yTag.style.display = 'flex';
+      const th = yTag.offsetHeight || 30;
+      const clampedTop = Math.max(2, Math.min(mh - th - 2, param.point.y - th / 2));
+      yTag.style.top = `${clampedTop}px`;
+    } else {
+      yTag.style.display = 'none';
+    }
+
+    if (!param.time || !param.seriesData || param.seriesData.size === 0) {
+      if (Number.isFinite(yPrice) && Number.isFinite(primaryLive) && primaryLive > 0 && !cfg.percentMode) {
+        const tsLabel = param.time ? fmtTime(Number(param.time)) : (cfg.isRtl ? 'المؤشر' : 'Cursor');
+        legendBar.innerHTML = `<div class="leg-top"><span class="leg-pair">${cfg.title || ''}</span><span class="leg-time">${tsLabel}</span></div><div class="leg-vals"><span class="lv gold">${fmtVal(yPrice)} ${cfg.unit || ''}</span>${deltaBadge(yPrice, primaryLive)}</div>`;
+      } else if (defaultLegendHtml) {
+        legendBar.innerHTML = defaultLegendHtml;
+      }
       return;
     }
     const items = [];

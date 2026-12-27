@@ -13,6 +13,7 @@ import '../models/alert_rule.dart';
 import '../models/app_settings.dart';
 import '../models/chart_drawing.dart';
 import '../models/price_snapshot.dart';
+import '../services/chart_series_processor.dart';
 import '../services/database_service.dart';
 import '../theme/app_theme.dart';
 import 'pro_chart_toolbar.dart';
@@ -261,28 +262,60 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
       TimeframeFilter.all => 14400,
     };
 
-    final buckets = <int, List<PriceSnapshot>>{};
-    for (final s in widget.snapshots) {
-      final rawSec = s.timestampUtc.millisecondsSinceEpoch ~/ 1000;
+    // Clean isolated spikes (like a single outlier ad jumping to 12.00)
+    final cleanBuy = ChartSeriesProcessor.cleanSeries(
+      [
+        for (final s in widget.snapshots)
+          TimedValue(
+            timeSec: s.timestampUtc.millisecondsSinceEpoch ~/ 1000,
+            value: useBest ? s.buyBestPrice : s.buyAvgPrice,
+          ),
+      ],
+      filterOutliers: true,
+    );
+    final cleanSell = ChartSeriesProcessor.cleanSeries(
+      [
+        for (final s in widget.snapshots)
+          TimedValue(
+            timeSec: s.timestampUtc.millisecondsSinceEpoch ~/ 1000,
+            value: useBest ? s.sellBestPrice : s.sellAvgPrice,
+          ),
+      ],
+      filterOutliers: true,
+    );
+    final buyMap = <int, double>{for (final p in cleanBuy) p.timeSec: p.value};
+    final sellMap = <int, double>{for (final p in cleanSell) p.timeSec: p.value};
+
+    final buckets = <int, ({List<double> b, List<double> s})>{};
+    double lastB = cleanBuy.isNotEmpty ? cleanBuy.first.value : 0.0;
+    double lastS = cleanSell.isNotEmpty ? cleanSell.first.value : 0.0;
+
+    for (final snap in widget.snapshots) {
+      final rawSec = snap.timestampUtc.millisecondsSinceEpoch ~/ 1000;
+      final bv = buyMap[rawSec];
+      final sv = sellMap[rawSec];
+      if (bv == null && sv == null) continue;
+      if (bv != null) lastB = bv;
+      if (sv != null) lastS = sv;
       final b = (rawSec ~/ bucketSec) * bucketSec;
-      buckets.putIfAbsent(b, () => []).add(s);
+      final entry = buckets.putIfAbsent(b, () => (b: <double>[], s: <double>[]));
+      entry.b.add(lastB);
+      entry.s.add(lastS);
     }
 
     final keys = buckets.keys.toList()..sort();
     return keys.map((t) {
-      final list = buckets[t]!;
-      final bVals = list.map((s) => useBest ? s.buyBestPrice : s.buyAvgPrice).toList();
-      final sVals = list.map((s) => useBest ? s.sellBestPrice : s.sellAvgPrice).toList();
+      final pair = buckets[t]!;
       return {
         't': t,
-        'bo': bVals.first,
-        'bh': bVals.reduce(math.max),
-        'bl': bVals.reduce(math.min),
-        'bc': bVals.last,
-        'so': sVals.first,
-        'sh': sVals.reduce(math.max),
-        'sl': sVals.reduce(math.min),
-        'sc': sVals.last,
+        'bo': pair.b.first,
+        'bh': pair.b.reduce(math.max),
+        'bl': pair.b.reduce(math.min),
+        'bc': pair.b.last,
+        'so': pair.s.first,
+        'sh': pair.s.reduce(math.max),
+        'sl': pair.s.reduce(math.min),
+        'sc': pair.s.last,
       };
     }).toList();
   }
