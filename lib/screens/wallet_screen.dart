@@ -1,12 +1,18 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/price_snapshot.dart';
 import '../models/wallet_transaction.dart';
+import '../services/binance_receipt_parser.dart';
 import '../services/database_service.dart';
 import '../services/pdf_report_service.dart';
 import '../services/portfolio_curve_calculator.dart';
+import '../services/receipt_ocr_bridge.dart';
 import '../services/wallet_calculator.dart';
 import '../theme/app_theme.dart';
 import '../widgets/wallet_portfolio_chart_card.dart';
@@ -21,6 +27,8 @@ class WalletScreen extends StatefulWidget {
     required this.liveSellPrice,
     required this.liveBuyPrice,
     required this.onTransactionsChanged,
+    this.pendingImportPaths,
+    this.onPendingImportsHandled,
   });
 
   final AppStrings strings;
@@ -28,6 +36,8 @@ class WalletScreen extends StatefulWidget {
   final double liveSellPrice;
   final double liveBuyPrice;
   final Future<void> Function() onTransactionsChanged;
+  final List<String>? pendingImportPaths;
+  final VoidCallback? onPendingImportsHandled;
 
   @override
   State<WalletScreen> createState() => _WalletScreenState();
@@ -50,6 +60,7 @@ class _WalletScreenState extends State<WalletScreen> {
     super.initState();
     _loadHideBalance();
     _loadCurveSnapshots();
+    _consumePendingImportsIfAny();
   }
 
   @override
@@ -59,6 +70,23 @@ class _WalletScreenState extends State<WalletScreen> {
         oldWidget.transactions.length != widget.transactions.length) {
       _loadCurveSnapshots();
     }
+    if (widget.pendingImportPaths != null &&
+        widget.pendingImportPaths!.isNotEmpty &&
+        widget.pendingImportPaths != oldWidget.pendingImportPaths) {
+      _consumePendingImportsIfAny();
+    }
+  }
+
+  void _consumePendingImportsIfAny() {
+    final pending = widget.pendingImportPaths;
+    if (pending == null || pending.isEmpty) return;
+    final paths = List<String>.from(pending);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      widget.onPendingImportsHandled?.call();
+      if (mounted) {
+        _processImagePaths(paths);
+      }
+    });
   }
 
   Future<void> _loadHideBalance() async {
@@ -136,7 +164,11 @@ class _WalletScreenState extends State<WalletScreen> {
     }
   }
 
-  Future<void> _openTxSheet({WalletTransaction? existing}) async {
+  Future<void> _openTxSheet({
+    WalletTransaction? existing,
+    ParsedBinanceReceipt? receiptDraft,
+    bool isDuplicateWarning = false,
+  }) async {
     final s = widget.strings;
     final saved = await showModalBottomSheet<WalletTransaction>(
       context: context,
@@ -150,6 +182,8 @@ class _WalletScreenState extends State<WalletScreen> {
         child: _AddEditTxSheet(
           strings: s,
           existing: existing,
+          receiptDraft: receiptDraft,
+          isDuplicateWarning: isDuplicateWarning,
           liveBuyPrice: widget.liveBuyPrice,
           liveSellPrice: widget.liveSellPrice,
         ),
@@ -163,6 +197,232 @@ class _WalletScreenState extends State<WalletScreen> {
       await DatabaseService.instance.insertTransaction(saved);
     }
     await widget.onTransactionsChanged();
+  }
+
+  Future<void> _showAddMethodMenu() async {
+    final s = widget.strings;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Directionality(
+        textDirection: s.isArabic ? TextDirection.rtl : TextDirection.ltr,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.border,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  s.addTxChooseMethod,
+                  style: const TextStyle(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                _AddMethodOptionTile(
+                  icon: Icons.edit_note_rounded,
+                  iconColor: AppColors.binanceGold,
+                  title: s.addTxClassicTitle,
+                  subtitle: s.addTxClassicDesc,
+                  onTap: () => Navigator.pop(ctx, 'classic'),
+                ),
+                const SizedBox(height: 10),
+                _AddMethodOptionTile(
+                  icon: Icons.document_scanner_rounded,
+                  iconColor: AppColors.buyGreen,
+                  title: s.addTxFromImageTitle,
+                  subtitle: s.addTxFromImageDesc,
+                  onTap: () => Navigator.pop(ctx, 'image'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'classic') {
+      await _openTxSheet();
+    } else if (choice == 'image') {
+      await _pickAndImportReceipts();
+    }
+  }
+
+  Future<void> _pickAndImportReceipts() async {
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.image,
+      );
+      if (files.isEmpty) return;
+
+      final paths = <String>[];
+      Directory? tmpDir;
+      for (var i = 0; i < files.length; i++) {
+        final f = files[i];
+        final p = f.path;
+        if (p != null && p.isNotEmpty && File(p).existsSync()) {
+          paths.add(p);
+        } else {
+          tmpDir ??= await getTemporaryDirectory();
+          final bytes = await f.readAsBytes();
+          final target = File(
+            '${tmpDir.path}/picked_receipt_${DateTime.now().millisecondsSinceEpoch}_$i.jpg',
+          );
+          await target.writeAsBytes(bytes, flush: true);
+          paths.add(target.path);
+        }
+      }
+      if (paths.isNotEmpty && mounted) {
+        await _processImagePaths(paths);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _processImagePaths(List<String> paths) async {
+    final s = widget.strings;
+    if (paths.isEmpty || !mounted) return;
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => Directionality(
+        textDirection: s.isArabic ? TextDirection.rtl : TextDirection.ltr,
+        child: AlertDialog(
+          backgroundColor: AppColors.surfaceElevated,
+          content: Row(
+            children: [
+              const CircularProgressIndicator(color: AppColors.binanceGold),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Text(
+                  '${s.scanningReceipts} (${paths.length})',
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final parsedItems = <({ParsedBinanceReceipt receipt, bool isDuplicate})>[];
+    try {
+      for (final path in paths) {
+        try {
+          final scan = await ReceiptOcrBridge.scanImage(path);
+          final parsed = BinanceReceiptParser.parse(scan);
+          final dup = parsed.isValid
+              ? BinanceReceiptParser.findDuplicate(parsed, widget.transactions)
+              : null;
+          parsedItems.add((receipt: parsed, isDuplicate: dup != null));
+        } catch (_) {
+          parsedItems.add((
+            receipt: ParsedBinanceReceipt(
+              imagePath: path,
+              type: WalletTxType.buy,
+              totalLyd: 0,
+              priceLyd: 0,
+              grossUsdt: 0,
+              netUsdt: 0,
+              feeUsdt: 0,
+              timestampUtc: DateTime.now().toUtc(),
+              timestampFromReceipt: false,
+              suggestedNote: 'Binance P2P',
+              screenKind: ReceiptScreenKind.unknown,
+              mathVerified: false,
+              directionCertain: false,
+              warningCode: 'incomplete',
+            ),
+            isDuplicate: false,
+          ));
+        }
+      }
+    } finally {
+      if (mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+      }
+    }
+
+    if (!mounted || parsedItems.isEmpty) return;
+
+    if (parsedItems.length == 1) {
+      final item = parsedItems.first;
+      if (!item.receipt.isValid) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(s.receiptParseFailed),
+            action: SnackBarAction(
+              label: s.addTxClassicTitle,
+              textColor: AppColors.binanceGold,
+              onPressed: () => _openTxSheet(),
+            ),
+          ),
+        );
+        return;
+      }
+      await _openTxSheet(
+        receiptDraft: item.receipt,
+        isDuplicateWarning: item.isDuplicate,
+      );
+      return;
+    }
+
+    // Batch review sheet for multiple images
+    final savedTxs = await showModalBottomSheet<List<WalletTransaction>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => Directionality(
+        textDirection: s.isArabic ? TextDirection.rtl : TextDirection.ltr,
+        child: _BatchReceiptReviewSheet(
+          strings: s,
+          items: parsedItems,
+          liveBuyPrice: widget.liveBuyPrice,
+          liveSellPrice: widget.liveSellPrice,
+        ),
+      ),
+    );
+    if (savedTxs == null || savedTxs.isEmpty) return;
+
+    for (final tx in savedTxs) {
+      await DatabaseService.instance.insertTransaction(tx);
+    }
+    await widget.onTransactionsChanged();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${s.importedSuccessMsg} (${savedTxs.length})')),
+      );
+    }
   }
 
   Future<void> _confirmDelete(WalletTransaction tx) async {
@@ -258,7 +518,7 @@ class _WalletScreenState extends State<WalletScreen> {
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: AppColors.binanceGold,
         foregroundColor: AppColors.background,
-        onPressed: () => _openTxSheet(),
+        onPressed: _showAddMethodMenu,
         icon: const Icon(Icons.add_rounded),
         label: Text(
           s.addTransaction,
@@ -828,18 +1088,442 @@ class _FilterChip extends StatelessWidget {
   }
 }
 
+class _AddMethodOptionTile extends StatelessWidget {
+  const _AddMethodOptionTile({
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.surfaceElevated,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: iconColor.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, color: iconColor, size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(
+              Icons.chevron_right_rounded,
+              color: AppColors.textMuted,
+              size: 20,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BatchReceiptReviewSheet extends StatefulWidget {
+  const _BatchReceiptReviewSheet({
+    required this.strings,
+    required this.items,
+    required this.liveBuyPrice,
+    required this.liveSellPrice,
+  });
+
+  final AppStrings strings;
+  final List<({ParsedBinanceReceipt receipt, bool isDuplicate})> items;
+  final double liveBuyPrice;
+  final double liveSellPrice;
+
+  @override
+  State<_BatchReceiptReviewSheet> createState() =>
+      _BatchReceiptReviewSheetState();
+}
+
+class _BatchReceiptReviewSheetState extends State<_BatchReceiptReviewSheet> {
+  late final List<ParsedBinanceReceipt> _receipts;
+  late final List<bool> _duplicates;
+  late final List<bool> _selected;
+  late final List<WalletTransaction?> _editedTxs;
+
+  @override
+  void initState() {
+    super.initState();
+    _receipts = widget.items.map((e) => e.receipt).toList();
+    _duplicates = widget.items.map((e) => e.isDuplicate).toList();
+    _selected = widget.items
+        .map((e) => e.receipt.isValid && !e.isDuplicate)
+        .toList();
+    _editedTxs = List<WalletTransaction?>.filled(_receipts.length, null);
+  }
+
+  Future<void> _editItem(int idx) async {
+    final s = widget.strings;
+    final currentDraft = _receipts[idx];
+    final edited = await showModalBottomSheet<WalletTransaction>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => Directionality(
+        textDirection: s.isArabic ? TextDirection.rtl : TextDirection.ltr,
+        child: _AddEditTxSheet(
+          strings: s,
+          existing: _editedTxs[idx],
+          receiptDraft: _editedTxs[idx] == null ? currentDraft : null,
+          isDuplicateWarning: _duplicates[idx],
+          liveBuyPrice: widget.liveBuyPrice,
+          liveSellPrice: widget.liveSellPrice,
+        ),
+      ),
+    );
+    if (edited == null || !mounted) return;
+    setState(() {
+      _editedTxs[idx] = edited;
+      _selected[idx] = true;
+    });
+  }
+
+  void _flipDirection(int idx) {
+    final r = _receipts[idx];
+    final nextType =
+        r.type == WalletTxType.buy ? WalletTxType.sell : WalletTxType.buy;
+    setState(() {
+      _editedTxs[idx] = null;
+      _receipts[idx] = r.copyWith(type: nextType, directionCertain: true);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.strings;
+    final selectedCount = _selected.where((v) => v).length;
+    final maxH = MediaQuery.of(context).size.height * 0.82;
+
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxH),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.border,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${s.batchReviewTitle} (${_receipts.length})',
+                      style: const TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded, color: AppColors.textMuted),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: _receipts.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (_, idx) {
+                    final r = _receipts[idx];
+                    final edited = _editedTxs[idx];
+                    final displayType = edited?.type ?? r.type;
+                    final isBuy = displayType == WalletTxType.buy;
+                    final typeColor =
+                        isBuy ? AppColors.buyGreen : AppColors.sellRed;
+                    final isDup = _duplicates[idx];
+                    final valid = edited != null || r.isValid;
+                    final totalLyd = edited?.totalLyd ?? r.totalLyd;
+                    final priceLyd = edited?.priceLyd ?? r.priceLyd;
+                    final feeUsdt = edited?.feeAmount ?? r.feeUsdt;
+                    final netUsdt = edited != null
+                        ? WalletCalculator.resolveInput(
+                            type: edited.type,
+                            mode: TxEntryMode.byGrossUsdt,
+                            inputValue: edited.usdtAmount,
+                            priceLyd: edited.priceLyd,
+                            feeAmount: edited.feeAmount,
+                            feeCurrency: edited.feeCurrency,
+                          ).netWalletUsdtDelta.abs()
+                        : r.netUsdt;
+                    final ts = edited?.timestampLibya ??
+                        PriceSnapshot.formatLibyaTime(r.timestampUtc);
+                    final shortTs = ts.length >= 16 ? ts.substring(0, 16) : ts;
+
+                    final Color badgeColor;
+                    final String badgeText;
+                    if (!valid) {
+                      badgeColor = AppColors.sellRed;
+                      badgeText = s.receiptParseFailed;
+                    } else if (isDup) {
+                      badgeColor = Colors.orangeAccent;
+                      badgeText = s.receiptDuplicateBadge;
+                    } else if (r.mathVerified || edited != null) {
+                      badgeColor = AppColors.buyGreen;
+                      badgeText = s.receiptVerifiedBadge;
+                    } else {
+                      badgeColor = AppColors.binanceGold;
+                      badgeText = s.receiptCheckBadge;
+                    }
+
+                    return Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceElevated,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: _selected[idx]
+                              ? AppColors.binanceGold.withValues(alpha: 0.6)
+                              : AppColors.border,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Checkbox(
+                            value: _selected[idx],
+                            activeColor: AppColors.binanceGold,
+                            onChanged: valid
+                                ? (v) =>
+                                    setState(() => _selected[idx] = v ?? false)
+                                : null,
+                          ),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: SizedBox(
+                              width: 44,
+                              height: 62,
+                              child: File(r.imagePath).existsSync()
+                                  ? Image.file(
+                                      File(r.imagePath),
+                                      fit: BoxFit.cover,
+                                    )
+                                  : const ColoredBox(
+                                      color: AppColors.surface,
+                                      child: Icon(
+                                        Icons.image_outlined,
+                                        color: AppColors.textMuted,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    InkWell(
+                                      borderRadius: BorderRadius.circular(6),
+                                      onTap: valid
+                                          ? () => _flipDirection(idx)
+                                          : null,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color:
+                                              typeColor.withValues(alpha: 0.16),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                          border: Border.all(
+                                            color: typeColor.withValues(
+                                              alpha: 0.5,
+                                            ),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          isBuy ? s.txBuy : s.txSell,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: typeColor,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color:
+                                            badgeColor.withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        badgeText,
+                                        style: TextStyle(
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: badgeColor,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 5),
+                                if (valid) ...[
+                                  Text(
+                                    '${totalLyd.toStringAsFixed(2)} ${s.lyd}  •  ${netUsdt.toStringAsFixed(2)} USDT',
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.textPrimary,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${priceLyd.toStringAsFixed(2)} ${s.lyd}  •  Fee: ${feeUsdt.toStringAsFixed(2)}  •  $shortTs',
+                                    style: const TextStyle(
+                                      fontSize: 10.5,
+                                      color: AppColors.textSecondary,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => _editItem(idx),
+                            icon: const Icon(
+                              Icons.edit_outlined,
+                              size: 19,
+                              color: AppColors.binanceGold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.binanceGold,
+                  foregroundColor: AppColors.background,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onPressed: selectedCount == 0
+                    ? null
+                    : () {
+                        final out = <WalletTransaction>[];
+                        for (var i = 0; i < _receipts.length; i++) {
+                          if (!_selected[i]) continue;
+                          out.add(
+                            _editedTxs[i] ?? _receipts[i].toWalletTransaction(),
+                          );
+                        }
+                        Navigator.pop(context, out);
+                      },
+                icon: const Icon(Icons.save_rounded),
+                label: Text(
+                  '${s.saveSelectedBtn} ($selectedCount)',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _AddEditTxSheet extends StatefulWidget {
   const _AddEditTxSheet({
     required this.strings,
     required this.liveBuyPrice,
     required this.liveSellPrice,
     this.existing,
+    this.receiptDraft,
+    this.isDuplicateWarning = false,
   });
 
   final AppStrings strings;
   final double liveBuyPrice;
   final double liveSellPrice;
   final WalletTransaction? existing;
+  final ParsedBinanceReceipt? receiptDraft;
+  final bool isDuplicateWarning;
 
   @override
   State<_AddEditTxSheet> createState() => _AddEditTxSheetState();
@@ -861,29 +1545,51 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
   void initState() {
     super.initState();
     final ex = widget.existing;
-    _type = ex?.type ?? WalletTxType.buy;
-    _feeCurrency = ex?.feeCurrency ?? FeeCurrency.usdt;
-    _selectedUtc = ex?.timestampUtc ?? DateTime.now().toUtc();
-    _entryMode = ex == null && (_type == WalletTxType.buy || _type == WalletTxType.sell)
-        ? TxEntryMode.byLydTotal
-        : TxEntryMode.byGrossUsdt;
+    final draft = widget.receiptDraft;
+    if (draft != null && ex == null) {
+      _type = draft.type;
+      _feeCurrency = FeeCurrency.usdt;
+      _selectedUtc = draft.timestampUtc;
+      _entryMode = TxEntryMode.byLydTotal;
+      _usdtCtrl = TextEditingController(
+        text: draft.grossUsdt > 0 ? draft.grossUsdt.toStringAsFixed(4) : '',
+      );
+      _lydTotalCtrl = TextEditingController(
+        text: draft.totalLyd > 0 ? draft.totalLyd.toStringAsFixed(2) : '',
+      );
+      _priceCtrl = TextEditingController(
+        text: draft.priceLyd > 0 ? draft.priceLyd.toStringAsFixed(2) : '',
+      );
+      _feeCtrl = TextEditingController(
+        text: draft.feeUsdt > 0 ? draft.feeUsdt.toStringAsFixed(2) : '',
+      );
+      _noteCtrl = TextEditingController(text: draft.suggestedNote);
+    } else {
+      _type = ex?.type ?? WalletTxType.buy;
+      _feeCurrency = ex?.feeCurrency ?? FeeCurrency.usdt;
+      _selectedUtc = ex?.timestampUtc ?? DateTime.now().toUtc();
+      _entryMode = ex == null &&
+              (_type == WalletTxType.buy || _type == WalletTxType.sell)
+          ? TxEntryMode.byLydTotal
+          : TxEntryMode.byGrossUsdt;
 
-    final defaultPrice = _suggestedPriceFor(_type);
-    _usdtCtrl = TextEditingController(
-      text: ex != null ? ex.usdtAmount.toString() : '',
-    );
-    _lydTotalCtrl = TextEditingController(
-      text: ex != null && ex.totalLyd > 0 ? ex.totalLyd.toStringAsFixed(2) : '',
-    );
-    _priceCtrl = TextEditingController(
-      text: ex != null
-          ? ex.priceLyd.toString()
-          : (defaultPrice > 0 ? defaultPrice.toStringAsFixed(2) : ''),
-    );
-    _feeCtrl = TextEditingController(
-      text: ex != null && ex.feeAmount > 0 ? ex.feeAmount.toString() : '',
-    );
-    _noteCtrl = TextEditingController(text: ex?.note ?? '');
+      final defaultPrice = _suggestedPriceFor(_type);
+      _usdtCtrl = TextEditingController(
+        text: ex != null ? ex.usdtAmount.toString() : '',
+      );
+      _lydTotalCtrl = TextEditingController(
+        text: ex != null && ex.totalLyd > 0 ? ex.totalLyd.toStringAsFixed(2) : '',
+      );
+      _priceCtrl = TextEditingController(
+        text: ex != null
+            ? ex.priceLyd.toString()
+            : (defaultPrice > 0 ? defaultPrice.toStringAsFixed(2) : ''),
+      );
+      _feeCtrl = TextEditingController(
+        text: ex != null && ex.feeAmount > 0 ? ex.feeAmount.toString() : '',
+      );
+      _noteCtrl = TextEditingController(text: ex?.note ?? '');
+    }
 
     _usdtCtrl.addListener(_refreshPreview);
     _lydTotalCtrl.addListener(_refreshPreview);
@@ -1036,6 +1742,102 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                   color: AppColors.textPrimary,
                 ),
               ),
+              if (widget.receiptDraft != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceElevated,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: widget.receiptDraft!.mathVerified
+                          ? AppColors.buyGreen.withValues(alpha: 0.45)
+                          : AppColors.binanceGold.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(7),
+                        child: SizedBox(
+                          width: 38,
+                          height: 52,
+                          child: File(widget.receiptDraft!.imagePath).existsSync()
+                              ? Image.file(
+                                  File(widget.receiptDraft!.imagePath),
+                                  fit: BoxFit.cover,
+                                )
+                              : const ColoredBox(
+                                  color: AppColors.surface,
+                                  child: Icon(
+                                    Icons.receipt_long_rounded,
+                                    color: AppColors.binanceGold,
+                                  ),
+                                ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  widget.receiptDraft!.mathVerified
+                                      ? Icons.verified_rounded
+                                      : Icons.warning_amber_rounded,
+                                  size: 16,
+                                  color: widget.receiptDraft!.mathVerified
+                                      ? AppColors.buyGreen
+                                      : AppColors.binanceGold,
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    widget.receiptDraft!.mathVerified
+                                        ? s.receiptVerifiedBadge
+                                        : s.receiptCheckBadge,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: widget.receiptDraft!.mathVerified
+                                          ? AppColors.buyGreen
+                                          : AppColors.binanceGold,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (widget.isDuplicateWarning) ...[
+                              const SizedBox(height: 4),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color:
+                                      Colors.orangeAccent.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  s.receiptDuplicateBadge,
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.orangeAccent,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
               Row(
                 children: WalletTxType.values.map((t) {

@@ -17,6 +17,7 @@ import '../services/google_drive_backup_service.dart';
 import '../services/live_monitor_bridge.dart';
 import '../services/lydollar_service.dart';
 import '../services/market_data_service.dart';
+import '../services/receipt_ocr_bridge.dart';
 import '../services/update_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/custom_compare_card.dart';
@@ -97,6 +98,7 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   GoogleSignInAccount? _googleUser;
   String? _lastBackupUtc;
+  List<String> _pendingSharedReceiptPaths = const [];
 
   @override
   void initState() {
@@ -132,6 +134,23 @@ class _DashboardScreenState extends State<DashboardScreen>
     _startCountdownTicker();
     _startLydollarTimer();
     unawaited(LiveMonitorBridge.setKeepScreenOn(_settings.keepScreenOn));
+
+    ReceiptOcrBridge.setOnSharedImagesListener((paths) {
+      if (!mounted || paths.isEmpty) return;
+      setState(() {
+        _selectedTab = 4;
+        _pendingSharedReceiptPaths = paths;
+      });
+    });
+    unawaited(
+      ReceiptOcrBridge.consumePendingSharedImages().then((paths) {
+        if (!mounted || paths.isEmpty) return;
+        setState(() {
+          _selectedTab = 4;
+          _pendingSharedReceiptPaths = paths;
+        });
+      }),
+    );
 
     // Immediately sync BOTH 24/7 cloud history, live Binance P2P, and @lydollar.
     unawaited(_syncAll(includeCloudHistory: true));
@@ -207,6 +226,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     _updateService.dispose();
     _driveService.dispose();
     _lydollarService.dispose();
+    ReceiptOcrBridge.setOnSharedImagesListener(null);
     super.dispose();
   }
 
@@ -1018,6 +1038,12 @@ class _DashboardScreenState extends State<DashboardScreen>
                   transactions: _transactions,
                   liveSellPrice: _latest?.sellBestPrice ?? 0.0,
                   liveBuyPrice: _latest?.buyBestPrice ?? 0.0,
+                  pendingImportPaths: _pendingSharedReceiptPaths,
+                  onPendingImportsHandled: () {
+                    if (mounted && _pendingSharedReceiptPaths.isNotEmpty) {
+                      setState(() => _pendingSharedReceiptPaths = const []);
+                    }
+                  },
                   onTransactionsChanged: () async {
                     await _reloadFromDb();
                     _scheduleAutoDriveBackup();

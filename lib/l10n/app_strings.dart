@@ -622,4 +622,34 @@ class AppStrings {
   String get scrubToInspect => isArabic
       ? 'اسحب على المنحنى لاستعراض القيمة التاريخية'
       : 'Drag across curve to inspect history';
+
+  // v2.10.0 Local Binance P2P Screenshot Import
+  String get addTxChooseMethod =>
+      isArabic ? 'اختر طريقة الإضافة' : 'Add Transaction Method';
+  String get addTxClassicTitle =>
+      isArabic ? 'إدخال كلاسيكي (يدوي)' : 'Classic Manual Entry';
+  String get addTxClassicDesc => isArabic
+      ? 'أدخل المبلغ والسعر والرسوم يدوياً'
+      : 'Enter amount, price & fee manually';
+  String get addTxFromImageTitle =>
+      isArabic ? 'من صورة / صور بايننس' : 'From Binance Screenshot(s)';
+  String get addTxFromImageDesc => isArabic
+      ? 'تحليل محلي تلقائي بالعربية والإنجليزية (صورة أو عدة صور)'
+      : '100% local OCR for Arabic & English (single or batch)';
+  String get scanningReceipts =>
+      isArabic ? 'جاري تحليل الصور محلياً...' : 'Scanning screenshots locally...';
+  String get receiptVerifiedBadge =>
+      isArabic ? 'متطابق رياضياً 100%' : 'Math Verified 100%';
+  String get receiptCheckBadge =>
+      isArabic ? 'يرجى مراجعة الأرقام/الاتجاه' : 'Please verify fields';
+  String get receiptDuplicateBadge =>
+      isArabic ? 'طلب مكرر (مسجل مسبقاً)' : 'Duplicate (already logged)';
+  String get receiptParseFailed => isArabic
+      ? 'تعذّر استخراج تفاصيل طلب بايننس من هذه الصورة'
+      : 'Could not extract Binance P2P details from this image';
+  String get batchReviewTitle =>
+      isArabic ? 'مراجعة الطلبات المستخرجة' : 'Review Extracted Orders';
+  String get saveSelectedBtn => isArabic ? 'حفظ المحدد' : 'Save Selected';
+  String get importedSuccessMsg =>
+      isArabic ? 'تمت إضافة المعاملات إلى محفظتك' : 'Transactions added to wallet';
 }
