@@ -732,12 +732,33 @@ String buildProTradingViewHtml(String libJs) {
     if (cfg.mode === 'p2p') {
       const pts = Array.isArray(cfg.points) ? cfg.points : [];
       if (pts.length > 0) {
+        const walletAvgAutoscale = (original) => {
+          const res = original();
+          if (!res || !res.priceRange) return res;
+          const wb = cfg.walletAvgBuy;
+          if (wb && Number.isFinite(wb.price) && wb.price > 0 && !cfg.percentMode) {
+            const lo = res.priceRange.minValue;
+            const hi = res.priceRange.maxValue;
+            if (hi > 0 && wb.price >= lo * 0.5 && wb.price <= hi * 2.0) {
+              return {
+                priceRange: {
+                  minValue: Math.min(lo, wb.price),
+                  maxValue: Math.max(hi, wb.price),
+                },
+                margins: res.margins,
+              };
+            }
+          }
+          return res;
+        };
+
         const last = pts[pts.length - 1];
         if (cfg.style === 'candles' && cfg.side !== 'both') {
           const cs = chart.addCandlestickSeries({
             upColor: '#0ECB81', downColor: '#F6465D',
             borderUpColor: '#0ECB81', borderDownColor: '#F6465D',
             wickUpColor: '#0ECB81', wickDownColor: '#F6465D',
+            autoscaleInfoProvider: walletAvgAutoscale,
           });
           const cData = pts.map((p) => cfg.side === 'buy' ? { time: p.t, open: p.bo, high: p.bh, low: p.bl, close: p.bc } : { time: p.t, open: p.so, high: p.sh, low: p.sl, close: p.sc });
           cs.setData(cData);
@@ -748,7 +769,7 @@ String buildProTradingViewHtml(String libJs) {
           baseLinePts = cData.map((x) => ({ time: x.time, value: x.close }));
         } else {
           if (cfg.side !== 'sell') {
-            const bs = chart.addAreaSeries({ lineColor: '#0ECB81', topColor: 'rgba(14,203,129,0.22)', bottomColor: 'rgba(14,203,129,0.01)', lineWidth: 2.3 });
+            const bs = chart.addAreaSeries({ lineColor: '#0ECB81', topColor: 'rgba(14,203,129,0.22)', bottomColor: 'rgba(14,203,129,0.01)', lineWidth: 2.3, autoscaleInfoProvider: walletAvgAutoscale });
             const bData = pts.map((p) => ({ time: p.t, value: p.bc }));
             bs.setData(bData);
             mainSeriesList.push({ key: 'buy', label: cfg.labels.buy || 'Buy', color: '#0ECB81', series: bs, live: last.bc, isPrimary: true });
@@ -756,7 +777,7 @@ String buildProTradingViewHtml(String libJs) {
             baseLinePts = bData;
           }
           if (cfg.side !== 'buy') {
-            const ss = chart.addLineSeries({ color: '#F6465D', lineWidth: 2.2 });
+            const ss = chart.addLineSeries({ color: '#F6465D', lineWidth: 2.2, autoscaleInfoProvider: !primarySeries ? walletAvgAutoscale : undefined });
             const sData = pts.map((p) => ({ time: p.t, value: p.sc }));
             ss.setData(sData);
             mainSeriesList.push({ key: 'sell', label: cfg.labels.sell || 'Sell', color: '#F6465D', series: ss, live: last.sc, isPrimary: !primarySeries });
@@ -772,6 +793,25 @@ String buildProTradingViewHtml(String libJs) {
         renderDefaultLegend(last.t);
       }
     } else if (cfg.mode === 'compare') {
+      const walletAvgAutoscale = (original) => {
+        const res = original();
+        if (!res || !res.priceRange) return res;
+        const wb = cfg.walletAvgBuy;
+        if (wb && Number.isFinite(wb.price) && wb.price > 0 && !cfg.percentMode) {
+          const lo = res.priceRange.minValue;
+          const hi = res.priceRange.maxValue;
+          if (hi > 0 && wb.price >= lo * 0.5 && wb.price <= hi * 2.0) {
+            return {
+              priceRange: {
+                minValue: Math.min(lo, wb.price),
+                maxValue: Math.max(hi, wb.price),
+              },
+              margins: res.margins,
+            };
+          }
+        }
+        return res;
+      };
       const seriesArr = Array.isArray(cfg.series) ? cfg.series : [];
       let lastTs = 0;
       for (let i = 0; i < seriesArr.length; i++) {
@@ -783,6 +823,7 @@ String buildProTradingViewHtml(String libJs) {
             color: s.color,
             lineWidth: 2.2,
             priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
+            autoscaleInfoProvider: !primarySeries ? walletAvgAutoscale : undefined,
           });
           ls.setData(solidPts);
           const lv = solidPts[solidPts.length - 1].value;
@@ -846,6 +887,20 @@ String buildProTradingViewHtml(String libJs) {
       ensureSubPanes(ind, baseLinePts);
     } else {
       ensureSubPanes({}, []);
+    }
+
+    // Wallet average buy price reference line (when toggled on)
+    if (cfg.walletAvgBuy && Number.isFinite(cfg.walletAvgBuy.price) && cfg.walletAvgBuy.price > 0 && !cfg.percentMode && primarySeries) {
+      const wb = cfg.walletAvgBuy;
+      const title = wb.label || (cfg.isRtl ? 'متوسط الشراء' : 'Avg Buy');
+      priceLines.push(primarySeries.createPriceLine({
+        price: wb.price,
+        color: '#0ECB81',
+        lineWidth: 2,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: title,
+      }));
     }
 
     if (cfg.autoFit !== false) {

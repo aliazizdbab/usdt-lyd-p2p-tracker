@@ -162,6 +162,21 @@ class _SettingsSheetState extends State<SettingsSheet> {
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(
+                  s.showWalletAvgBuySetting,
+                  style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+                ),
+                subtitle: Text(
+                  s.showWalletAvgBuySubtitle,
+                  style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                ),
+                value: _draft.showWalletAvgBuyLine,
+                activeThumbColor: AppColors.buyGreen,
+                onChanged: (v) =>
+                    _update(_draft.copyWith(showWalletAvgBuyLine: v)),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
                   s.filterOutliers,
                   style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
                 ),

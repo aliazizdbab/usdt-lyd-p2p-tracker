@@ -28,6 +28,7 @@ class AppSettings {
     this.calcCommMode = 'percent',
     this.calcCommCurrency = 'lyd',
     this.calcCommValue = 1.0,
+    this.showWalletAvgBuyLine = true,
   });
 
   static const String defaultGithubRepo = 'aliazizdbab/usdt-lyd-p2p-tracker';
@@ -76,6 +77,7 @@ class AppSettings {
   final String calcCommMode;
   final String calcCommCurrency;
   final double calcCommValue;
+  final bool showWalletAvgBuyLine;
 
   bool get isArabic => languageCode == 'ar';
 
@@ -100,6 +102,7 @@ class AppSettings {
     String? calcCommMode,
     String? calcCommCurrency,
     double? calcCommValue,
+    bool? showWalletAvgBuyLine,
   }) =>
       AppSettings(
         intervalMinutes: intervalMinutes ?? this.intervalMinutes,
@@ -122,6 +125,8 @@ class AppSettings {
         calcCommMode: calcCommMode ?? this.calcCommMode,
         calcCommCurrency: calcCommCurrency ?? this.calcCommCurrency,
         calcCommValue: calcCommValue ?? this.calcCommValue,
+        showWalletAvgBuyLine:
+            showWalletAvgBuyLine ?? this.showWalletAvgBuyLine,
       );
 
   Map<String, dynamic> toBackupJson() => {
@@ -144,6 +149,7 @@ class AppSettings {
         'calc_comm_mode': calcCommMode,
         'calc_comm_currency': calcCommCurrency,
         'calc_comm_value': calcCommValue,
+        'show_wallet_avg_buy_line': showWalletAvgBuyLine,
       };
 
   AppSettings mergeFromBackupJson(Map<String, dynamic> json) {
@@ -179,6 +185,7 @@ class AppSettings {
       calcCommMode: json['calc_comm_mode'] as String?,
       calcCommCurrency: json['calc_comm_currency'] as String?,
       calcCommValue: (json['calc_comm_value'] as num?)?.toDouble(),
+      showWalletAvgBuyLine: json['show_wallet_avg_buy_line'] as bool?,
     );
   }
 
@@ -202,6 +209,7 @@ class AppSettings {
   static const _kCalcCommMode = 'calc_comm_mode';
   static const _kCalcCommCurrency = 'calc_comm_currency';
   static const _kCalcCommValue = 'calc_comm_value';
+  static const _kShowWalletAvgBuyLine = 'show_wallet_avg_buy_line';
 
   static Future<AppSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -232,6 +240,7 @@ class AppSettings {
       calcCommMode: prefs.getString(_kCalcCommMode) ?? 'percent',
       calcCommCurrency: prefs.getString(_kCalcCommCurrency) ?? 'lyd',
       calcCommValue: prefs.getDouble(_kCalcCommValue) ?? 1.0,
+      showWalletAvgBuyLine: prefs.getBool(_kShowWalletAvgBuyLine) ?? true,
     );
   }
 
@@ -260,5 +269,6 @@ class AppSettings {
     await prefs.setString(_kCalcCommMode, calcCommMode);
     await prefs.setString(_kCalcCommCurrency, calcCommCurrency);
     await prefs.setDouble(_kCalcCommValue, calcCommValue);
+    await prefs.setBool(_kShowWalletAvgBuyLine, showWalletAvgBuyLine);
   }
 }

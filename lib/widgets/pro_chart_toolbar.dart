@@ -58,6 +58,9 @@ class ProChartToolbar extends StatelessWidget {
     required this.onFit,
     this.onHlineToAlert,
     this.onFullscreen,
+    this.showWalletAvgBuy = false,
+    this.walletAvgBuyPrice,
+    this.onToggleWalletAvgBuy,
   });
 
   final AppStrings strings;
@@ -72,6 +75,9 @@ class ProChartToolbar extends StatelessWidget {
   final VoidCallback onFit;
   final ValueChanged<double>? onHlineToAlert;
   final VoidCallback? onFullscreen;
+  final bool showWalletAvgBuy;
+  final double? walletAvgBuyPrice;
+  final VoidCallback? onToggleWalletAvgBuy;
 
   @override
   Widget build(BuildContext context) {
@@ -145,6 +151,17 @@ class ProChartToolbar extends StatelessWidget {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
+              if (onToggleWalletAvgBuy != null) ...[
+                _ToggleChip(
+                  label: walletAvgBuyPrice != null && walletAvgBuyPrice! > 0
+                      ? '${s.walletAvgBuyShort} ${walletAvgBuyPrice!.toStringAsFixed(2)}'
+                      : s.walletAvgBuyShort,
+                  active: showWalletAvgBuy,
+                  color: AppColors.buyGreen,
+                  onTap: onToggleWalletAvgBuy!,
+                ),
+                const SizedBox(width: 5),
+              ],
               _ToggleChip(
                 label: s.indEmaSma,
                 active: indicators.emaSma,

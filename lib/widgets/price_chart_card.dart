@@ -22,6 +22,9 @@ class PriceChartCard extends StatefulWidget {
     required this.metricMode,
     required this.onTimeframeChanged,
     required this.onMetricModeChanged,
+    this.walletAvgBuyPrice,
+    this.showWalletAvgBuy = false,
+    this.onToggleWalletAvgBuy,
   });
 
   final AppStrings strings;
@@ -34,6 +37,9 @@ class PriceChartCard extends StatefulWidget {
   final PriceMetricMode metricMode;
   final ValueChanged<TimeframeFilter> onTimeframeChanged;
   final ValueChanged<PriceMetricMode> onMetricModeChanged;
+  final double? walletAvgBuyPrice;
+  final bool showWalletAvgBuy;
+  final VoidCallback? onToggleWalletAvgBuy;
 
   @override
   State<PriceChartCard> createState() => _PriceChartCardState();
@@ -250,6 +256,58 @@ class _PriceChartCardState extends State<PriceChartCard> {
                 _StatPill(label: strings.maxLabel, value: maxV.toStringAsFixed(2)),
               ],
             ),
+            if (widget.onToggleWalletAvgBuy != null) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: widget.onToggleWalletAvgBuy,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: widget.showWalletAvgBuy
+                          ? AppColors.buyGreen.withValues(alpha: 0.16)
+                          : AppColors.surfaceElevated,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: widget.showWalletAvgBuy
+                            ? AppColors.buyGreen
+                            : AppColors.border,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.horizontal_rule_rounded,
+                          size: 14,
+                          color: widget.showWalletAvgBuy
+                              ? AppColors.buyGreen
+                              : AppColors.textMuted,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          (widget.walletAvgBuyPrice ?? 0) > 0
+                              ? '${strings.walletAvgBuyShort} ${widget.walletAvgBuyPrice!.toStringAsFixed(2)}'
+                              : strings.walletAvgBuyShort,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: widget.showWalletAvgBuy
+                                ? AppColors.buyGreen
+                                : AppColors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
             if (values.length >= 6) ...[
               const SizedBox(height: 8),
               Row(
@@ -377,13 +435,54 @@ class _PriceChartCardState extends State<PriceChartCard> {
                 i++)
               values[i],
           ];
-    final visMin = visVals.reduce(math.min);
-    final visMax = visVals.reduce(math.max);
+    var visMin = visVals.reduce(math.min);
+    var visMax = visVals.reduce(math.max);
+    final avgBuy =
+        (widget.showWalletAvgBuy && (widget.walletAvgBuyPrice ?? 0) > 0)
+            ? widget.walletAvgBuyPrice
+            : null;
+    if (avgBuy != null &&
+        visMax > 0 &&
+        avgBuy >= visMin * 0.5 &&
+        avgBuy <= visMax * 2.0) {
+      visMin = math.min(visMin, avgBuy);
+      visMax = math.max(visMax, avgBuy);
+    }
     final range = (visMax - visMin).abs();
     final padding = range < 0.02 ? 0.08 : range * 0.22;
     final chartMinY = math.max(0.0, visMin - padding);
     final chartMaxY = visMax + padding;
     final xInterval = math.max(1.0, ((winEnd - winStart) / 4).ceilToDouble());
+
+    final extraHLines = <HorizontalLine>[
+      if (isSingle)
+        HorizontalLine(
+          y: values.first,
+          color: accentColor.withValues(alpha: 0.55),
+          strokeWidth: 1.5,
+          dashArray: const [6, 4],
+        ),
+      if (avgBuy != null)
+        HorizontalLine(
+          y: avgBuy,
+          color: AppColors.buyGreen,
+          strokeWidth: 1.8,
+          dashArray: const [6, 4],
+          label: HorizontalLineLabel(
+            show: true,
+            alignment: Alignment.topRight,
+            padding: const EdgeInsets.only(right: 6, bottom: 2),
+            style: const TextStyle(
+              color: AppColors.buyGreen,
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              backgroundColor: Color(0xCC0E131D),
+            ),
+            labelResolver: (_) =>
+                ' ${strings.walletAvgBuyShort}: ${avgBuy.toStringAsFixed(2)} ',
+          ),
+        ),
+    ];
 
     return LineChart(
       LineChartData(
@@ -392,17 +491,8 @@ class _PriceChartCardState extends State<PriceChartCard> {
         minY: chartMinY,
         maxY: chartMaxY,
         clipData: const FlClipData.all(),
-        extraLinesData: isSingle
-            ? ExtraLinesData(
-                horizontalLines: [
-                  HorizontalLine(
-                    y: values.first,
-                    color: accentColor.withValues(alpha: 0.55),
-                    strokeWidth: 1.5,
-                    dashArray: const [6, 4],
-                  ),
-                ],
-              )
+        extraLinesData: extraHLines.isNotEmpty
+            ? ExtraLinesData(horizontalLines: extraHLines)
             : null,
         gridData: FlGridData(
           show: true,

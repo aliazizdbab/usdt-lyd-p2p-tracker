@@ -652,4 +652,15 @@ class AppStrings {
   String get saveSelectedBtn => isArabic ? 'حفظ المحدد' : 'Save Selected';
   String get importedSuccessMsg =>
       isArabic ? 'تمت إضافة المعاملات إلى محفظتك' : 'Transactions added to wallet';
+
+  // v2.11.0 Wallet Average Buy Line on Charts
+  String get walletAvgBuyShort => isArabic ? 'متوسط الشراء' : 'Avg Buy';
+  String get walletAvgBuyChartLabel =>
+      isArabic ? 'متوسط سعر الشراء' : 'Avg Buy Price';
+  String get showWalletAvgBuySetting => isArabic
+      ? 'إظهار متوسط الشراء على الشارتات'
+      : 'Show Avg Buy on Charts';
+  String get showWalletAvgBuySubtitle => isArabic
+      ? 'يعرض خط متوسط تكلفة الشراء من محفظتك فوق الشارتات'
+      : 'Overlays your Wallet average buy cost line on charts';
 }

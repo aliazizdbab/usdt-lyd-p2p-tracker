@@ -38,6 +38,9 @@ class TradingViewChartCard extends StatefulWidget {
     this.initialStyle = TvStyleMode.candles,
     this.initialShowEma = false,
     this.initialShowSpread = false,
+    this.walletAvgBuyPrice,
+    this.showWalletAvgBuy = false,
+    this.onToggleWalletAvgBuy,
   });
 
   final AppStrings strings;
@@ -57,6 +60,9 @@ class TradingViewChartCard extends StatefulWidget {
   final TvStyleMode initialStyle;
   final bool initialShowEma;
   final bool initialShowSpread;
+  final double? walletAvgBuyPrice;
+  final bool showWalletAvgBuy;
+  final VoidCallback? onToggleWalletAvgBuy;
 
   static const String chartKey = 'p2p_main';
 
@@ -127,6 +133,9 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
         oldWidget.metricMode != widget.metricMode ||
         oldWidget.strings.isArabic != widget.strings.isArabic) {
       _pushDataToChart(autoFit: oldWidget.timeframe != widget.timeframe);
+    } else if (oldWidget.showWalletAvgBuy != widget.showWalletAvgBuy ||
+        oldWidget.walletAvgBuyPrice != widget.walletAvgBuyPrice) {
+      _pushDataToChart(autoFit: false);
     }
   }
 
@@ -337,6 +346,13 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
         'sell': widget.strings.tvSell,
         'vsLive': widget.strings.vsCurrentLabel,
       },
+      if (widget.showWalletAvgBuy &&
+          widget.walletAvgBuyPrice != null &&
+          widget.walletAvgBuyPrice! > 0)
+        'walletAvgBuy': {
+          'price': widget.walletAvgBuyPrice,
+          'label': widget.strings.walletAvgBuyShort,
+        },
       'points': _buildBucketedPoints(),
     };
     try {
@@ -500,6 +516,9 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
           indicators: _indicators,
           hasDrawings: _drawings.isNotEmpty,
           lastHlinePrice: _lastHlinePrice,
+          showWalletAvgBuy: widget.showWalletAvgBuy,
+          walletAvgBuyPrice: widget.walletAvgBuyPrice,
+          onToggleWalletAvgBuy: widget.onToggleWalletAvgBuy,
           onToolChanged: (tool) {
             setState(() => _activeTool = tool);
             unawaited(_controller.runJavaScript("window.setProTool('${tool.name}');"));

@@ -19,6 +19,7 @@ import '../services/lydollar_service.dart';
 import '../services/market_data_service.dart';
 import '../services/receipt_ocr_bridge.dart';
 import '../services/update_service.dart';
+import '../services/wallet_calculator.dart';
 import '../theme/app_theme.dart';
 import '../widgets/custom_compare_card.dart';
 import '../widgets/custom_compare_chart_card.dart';
@@ -614,9 +615,24 @@ class _DashboardScreenState extends State<DashboardScreen>
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  void _toggleShowWalletAvgBuy() {
+    unawaited(
+      _applySettings(
+        _settings.copyWith(
+          showWalletAvgBuyLine: !_settings.showWalletAvgBuyLine,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppStrings(isArabic: _settings.isArabic);
+    final walletAvgBuy = WalletCalculator.calculate(
+      _transactions,
+      _latest?.sellBestPrice ?? 0.0,
+    ).avgCostLyd;
+    final walletAvgBuyOpt = walletAvgBuy > 0 ? walletAvgBuy : null;
 
     final marketBody = RefreshIndicator(
       color: AppColors.binanceGold,
@@ -703,6 +719,9 @@ class _DashboardScreenState extends State<DashboardScreen>
             libyaSummaries: _lydollarSummaries,
             selectedKeys: _settings.compareChartKeys,
             dataVersion: _dbDataVersion,
+            walletAvgBuyPrice: walletAvgBuyOpt,
+            showWalletAvgBuy: _settings.showWalletAvgBuyLine,
+            onToggleWalletAvgBuy: _toggleShowWalletAvgBuy,
             onKeysChanged: (nextKeys) {
               unawaited(
                 _applySettings(_settings.copyWith(compareChartKeys: nextKeys)),
@@ -724,6 +743,9 @@ class _DashboardScreenState extends State<DashboardScreen>
               snapshots: _tvHistory,
               timeframe: _tvTimeframe,
               metricMode: _tvMetric,
+              walletAvgBuyPrice: walletAvgBuyOpt,
+              showWalletAvgBuy: _settings.showWalletAvgBuyLine,
+              onToggleWalletAvgBuy: _toggleShowWalletAvgBuy,
               onTimeframeChanged: (tf) async {
                 setState(() => _tvTimeframe = tf);
                 final rows = await _db.getSnapshots(timeframe: tf);
@@ -742,6 +764,15 @@ class _DashboardScreenState extends State<DashboardScreen>
                       initialStyle: style,
                       initialShowEma: showEma,
                       initialShowSpread: showSpread,
+                      walletAvgBuyPrice: walletAvgBuyOpt,
+                      initialShowWalletAvgBuy: _settings.showWalletAvgBuyLine,
+                      onShowWalletAvgBuyChanged: (v) {
+                        unawaited(
+                          _applySettings(
+                            _settings.copyWith(showWalletAvgBuyLine: v),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 );
@@ -757,6 +788,9 @@ class _DashboardScreenState extends State<DashboardScreen>
               isBuyChart: true,
               timeframe: _buyTimeframe,
               metricMode: _buyMetric,
+              walletAvgBuyPrice: walletAvgBuyOpt,
+              showWalletAvgBuy: _settings.showWalletAvgBuyLine,
+              onToggleWalletAvgBuy: _toggleShowWalletAvgBuy,
               onTimeframeChanged: (tf) async {
                 setState(() => _buyTimeframe = tf);
                 final rows = await _db.getSnapshots(timeframe: tf);
@@ -774,6 +808,9 @@ class _DashboardScreenState extends State<DashboardScreen>
               isBuyChart: false,
               timeframe: _sellTimeframe,
               metricMode: _sellMetric,
+              walletAvgBuyPrice: walletAvgBuyOpt,
+              showWalletAvgBuy: _settings.showWalletAvgBuyLine,
+              onToggleWalletAvgBuy: _toggleShowWalletAvgBuy,
               onTimeframeChanged: (tf) async {
                 setState(() => _sellTimeframe = tf);
                 final rows = await _db.getSnapshots(timeframe: tf);

@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:usdt_lyd_tracker/models/app_settings.dart';
 import 'package:usdt_lyd_tracker/models/chart_drawing.dart';
 import 'package:usdt_lyd_tracker/services/chart_series_processor.dart';
+import 'package:usdt_lyd_tracker/widgets/pro_tradingview_html.dart';
 
 void main() {
   group('ChartDrawing serialization', () {
@@ -101,6 +103,28 @@ void main() {
       final d = ChartSeriesProcessor.cursorDeltaVsLive(11.40, 12.00);
       expect(d.diff, closeTo(-0.60, 0.0001));
       expect(d.pct, closeTo(-5.0, 0.0001));
+    });
+  });
+
+  group('Wallet avg buy overlay settings & engine', () {
+    test('AppSettings.showWalletAvgBuyLine defaults true and round-trips JSON', () {
+      const defaults = AppSettings();
+      expect(defaults.showWalletAvgBuyLine, isTrue);
+
+      final toggled = defaults.copyWith(showWalletAvgBuyLine: false);
+      expect(toggled.showWalletAvgBuyLine, isFalse);
+
+      final json = toggled.toBackupJson();
+      expect(json['show_wallet_avg_buy_line'], isFalse);
+
+      final restored = defaults.mergeFromBackupJson(json);
+      expect(restored.showWalletAvgBuyLine, isFalse);
+    });
+
+    test('buildProTradingViewHtml wires walletAvgBuy price line & autoscale', () {
+      final html = buildProTradingViewHtml('');
+      expect(html, contains('walletAvgBuy'));
+      expect(html, contains('walletAvgAutoscale'));
     });
   });
 }

@@ -14,8 +14,10 @@ import '../models/app_settings.dart';
 import '../models/chart_drawing.dart';
 import '../models/lydollar_models.dart';
 import '../models/price_snapshot.dart';
+import '../models/wallet_transaction.dart';
 import '../services/chart_series_processor.dart';
 import '../services/database_service.dart';
+import '../services/wallet_calculator.dart';
 import '../theme/app_theme.dart';
 import '../widgets/pro_chart_toolbar.dart';
 import '../widgets/pro_tradingview_html.dart';
@@ -47,6 +49,8 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
   bool _tvPageReady = false;
   bool _tvLoading = true;
   bool _loading = true;
+  bool _showWalletAvgBuy = false;
+  double? _walletAvgBuyPrice;
 
   DrawingTool _activeTool = DrawingTool.none;
   ProChartIndicators _indicators = const ProChartIndicators();
@@ -184,15 +188,46 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
         _db.getSnapshots(timeframe: _timeframe, maxPoints: 600)
       else
         Future.value(const <PriceSnapshot>[]),
+      if (_canCompareP2P)
+        AppSettings.load()
+      else
+        Future.value(const AppSettings(showWalletAvgBuyLine: false)),
+      if (_canCompareP2P)
+        _db.getTransactions()
+      else
+        Future.value(const <WalletTransaction>[]),
     ]);
 
     if (!mounted) return;
+    final p2pRows = results[1] as List<PriceSnapshot>;
+    final loadedSettings = results[2] as AppSettings;
+    final txs = results[3] as List<WalletTransaction>;
+    final avgBuy = _canCompareP2P
+        ? WalletCalculator.calculate(
+            txs,
+            p2pRows.isNotEmpty ? p2pRows.last.sellBestPrice : 0.0,
+          ).avgCostLyd
+        : 0.0;
+
     setState(() {
       _history = results[0] as List<LydollarRatePoint>;
-      _p2pHistory = results[1] as List<PriceSnapshot>;
+      _p2pHistory = p2pRows;
+      _showWalletAvgBuy = loadedSettings.showWalletAvgBuyLine;
+      _walletAvgBuyPrice = avgBuy > 0 ? avgBuy : null;
       _loading = false;
     });
     _pushToTradingView();
+  }
+
+  void _toggleWalletAvgBuy() {
+    final next = !_showWalletAvgBuy;
+    setState(() => _showWalletAvgBuy = next);
+    unawaited(
+      AppSettings.load().then(
+        (cur) => cur.copyWith(showWalletAvgBuyLine: next).save(),
+      ),
+    );
+    unawaited(_pushToTradingView(autoFit: false));
   }
 
   Future<void> _pushToTradingView({bool autoFit = false}) async {
@@ -272,6 +307,14 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
         'vsLive': widget.strings.vsCurrentLabel,
         'gap': widget.strings.isArabic ? 'الفرق' : 'Gap',
       },
+      if (_canCompareP2P &&
+          _showWalletAvgBuy &&
+          _walletAvgBuyPrice != null &&
+          _walletAvgBuyPrice! > 0)
+        'walletAvgBuy': {
+          'price': _walletAvgBuyPrice,
+          'label': widget.strings.walletAvgBuyShort,
+        },
       'series': seriesList,
     };
     try {
@@ -514,6 +557,25 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                             _pushToTradingView();
                           },
                         ),
+                      if (_canCompareP2P && !_useTradingView)
+                        FilterChip(
+                          label: Text(
+                            (_walletAvgBuyPrice ?? 0) > 0
+                                ? '${s.walletAvgBuyShort} ${_walletAvgBuyPrice!.toStringAsFixed(2)}'
+                                : s.walletAvgBuyShort,
+                          ),
+                          selected: _showWalletAvgBuy,
+                          selectedColor: AppColors.buyGreenSoft,
+                          checkmarkColor: AppColors.buyGreen,
+                          labelStyle: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: _showWalletAvgBuy
+                                ? AppColors.buyGreen
+                                : AppColors.textSecondary,
+                          ),
+                          onSelected: (_) => _toggleWalletAvgBuy(),
+                        ),
                       if (_useTradingView)
                         ProChartToolbar(
                           strings: s,
@@ -521,6 +583,11 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                           indicators: _indicators,
                           hasDrawings: _drawings.isNotEmpty,
                           lastHlinePrice: null,
+                          showWalletAvgBuy: _canCompareP2P && _showWalletAvgBuy,
+                          walletAvgBuyPrice:
+                              _canCompareP2P ? _walletAvgBuyPrice : null,
+                          onToggleWalletAvgBuy:
+                              _canCompareP2P ? _toggleWalletAvgBuy : null,
                           onToolChanged: (tool) {
                             setState(() => _activeTool = tool);
                             unawaited(
@@ -732,6 +799,18 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
       );
     }
 
+    final avgBuy =
+        (_canCompareP2P && _showWalletAvgBuy && (_walletAvgBuyPrice ?? 0) > 0)
+            ? _walletAvgBuyPrice
+            : null;
+    if (avgBuy != null &&
+        chartMaxY > 0 &&
+        avgBuy >= chartMinY * 0.5 &&
+        avgBuy <= chartMaxY * 2.0) {
+      chartMinY = math.min(chartMinY, avgBuy);
+      chartMaxY = math.max(chartMaxY, avgBuy);
+    }
+
     final range = (chartMaxY - chartMinY).abs();
     final pad = range < 0.05 ? 0.1 : range * 0.2;
 
@@ -739,6 +818,31 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
       LineChartData(
         minY: math.max(0.0, chartMinY - pad),
         maxY: chartMaxY + pad,
+        extraLinesData: avgBuy != null
+            ? ExtraLinesData(
+                horizontalLines: [
+                  HorizontalLine(
+                    y: avgBuy,
+                    color: AppColors.buyGreen,
+                    strokeWidth: 1.8,
+                    dashArray: const [6, 4],
+                    label: HorizontalLineLabel(
+                      show: true,
+                      alignment: Alignment.topRight,
+                      padding: const EdgeInsets.only(right: 6, bottom: 2),
+                      style: const TextStyle(
+                        color: AppColors.buyGreen,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        backgroundColor: Color(0xCC0E131D),
+                      ),
+                      labelResolver: (_) =>
+                          ' ${widget.strings.walletAvgBuyShort}: ${avgBuy.toStringAsFixed(2)} ',
+                    ),
+                  ),
+                ],
+              )
+            : null,
         borderData: FlBorderData(show: false),
         gridData: FlGridData(
           show: true,

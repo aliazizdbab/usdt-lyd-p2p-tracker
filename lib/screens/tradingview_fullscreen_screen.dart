@@ -18,6 +18,9 @@ class TradingViewFullscreenScreen extends StatefulWidget {
     required this.initialStyle,
     required this.initialShowEma,
     required this.initialShowSpread,
+    this.walletAvgBuyPrice,
+    this.initialShowWalletAvgBuy = false,
+    this.onShowWalletAvgBuyChanged,
   });
 
   final AppStrings strings;
@@ -28,6 +31,9 @@ class TradingViewFullscreenScreen extends StatefulWidget {
   final TvStyleMode initialStyle;
   final bool initialShowEma;
   final bool initialShowSpread;
+  final double? walletAvgBuyPrice;
+  final bool initialShowWalletAvgBuy;
+  final ValueChanged<bool>? onShowWalletAvgBuyChanged;
 
   @override
   State<TradingViewFullscreenScreen> createState() =>
@@ -39,6 +45,7 @@ class _TradingViewFullscreenScreenState
   late List<PriceSnapshot> _snapshots;
   late TimeframeFilter _timeframe;
   late PriceMetricMode _metricMode;
+  late bool _showWalletAvgBuy;
 
   @override
   void initState() {
@@ -46,6 +53,7 @@ class _TradingViewFullscreenScreenState
     _snapshots = widget.initialSnapshots;
     _timeframe = widget.initialTimeframe;
     _metricMode = widget.initialMetricMode;
+    _showWalletAvgBuy = widget.initialShowWalletAvgBuy;
   }
 
   Future<void> _changeTimeframe(TimeframeFilter tf) async {
@@ -93,6 +101,12 @@ class _TradingViewFullscreenScreenState
             initialStyle: widget.initialStyle,
             initialShowEma: widget.initialShowEma,
             initialShowSpread: widget.initialShowSpread,
+            walletAvgBuyPrice: widget.walletAvgBuyPrice,
+            showWalletAvgBuy: _showWalletAvgBuy,
+            onToggleWalletAvgBuy: () {
+              setState(() => _showWalletAvgBuy = !_showWalletAvgBuy);
+              widget.onShowWalletAvgBuyChanged?.call(_showWalletAvgBuy);
+            },
             onTimeframeChanged: _changeTimeframe,
             onMetricModeChanged: (m) => setState(() => _metricMode = m),
           ),

@@ -31,6 +31,9 @@ class CustomCompareChartCard extends StatefulWidget {
     required this.onKeysChanged,
     required this.dataVersion,
     this.isFullscreen = false,
+    this.walletAvgBuyPrice,
+    this.showWalletAvgBuy = false,
+    this.onToggleWalletAvgBuy,
   });
 
   final AppStrings strings;
@@ -40,6 +43,9 @@ class CustomCompareChartCard extends StatefulWidget {
   final ValueChanged<List<String>> onKeysChanged;
   final int dataVersion;
   final bool isFullscreen;
+  final double? walletAvgBuyPrice;
+  final bool showWalletAvgBuy;
+  final VoidCallback? onToggleWalletAvgBuy;
 
   static const int maxSeries = 6;
   static const String chartKey = 'custom_compare';
@@ -141,6 +147,9 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
     final versionChanged = oldWidget.dataVersion != widget.dataVersion;
     if (keysChanged || versionChanged) {
       unawaited(_loadData(autoFit: keysChanged));
+    } else if (oldWidget.showWalletAvgBuy != widget.showWalletAvgBuy ||
+        oldWidget.walletAvgBuyPrice != widget.walletAvgBuyPrice) {
+      unawaited(_pushToChart(autoFit: false));
     }
   }
 
@@ -274,6 +283,14 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
         'vsLive': widget.strings.vsCurrentLabel,
         'gap': widget.strings.isArabic ? 'الفرق' : 'Gap',
       },
+      if (widget.showWalletAvgBuy &&
+          !_percentMode &&
+          widget.walletAvgBuyPrice != null &&
+          widget.walletAvgBuyPrice! > 0)
+        'walletAvgBuy': {
+          'price': widget.walletAvgBuyPrice,
+          'label': widget.strings.walletAvgBuyShort,
+        },
       'series': seriesPayload,
     };
 
@@ -409,19 +426,30 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
   }
 
   void _openFullscreen() {
+    var fsShowAvgBuy = widget.showWalletAvgBuy;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ProChartFullscreenScreen(
           strings: widget.strings,
           title: widget.strings.customCompareChartTitle,
-          child: CustomCompareChartCard(
-            strings: widget.strings,
-            latestP2p: widget.latestP2p,
-            libyaSummaries: widget.libyaSummaries,
-            selectedKeys: widget.selectedKeys,
-            onKeysChanged: widget.onKeysChanged,
-            dataVersion: widget.dataVersion,
-            isFullscreen: true,
+          child: StatefulBuilder(
+            builder: (_, setFsState) => CustomCompareChartCard(
+              strings: widget.strings,
+              latestP2p: widget.latestP2p,
+              libyaSummaries: widget.libyaSummaries,
+              selectedKeys: widget.selectedKeys,
+              onKeysChanged: widget.onKeysChanged,
+              dataVersion: widget.dataVersion,
+              isFullscreen: true,
+              walletAvgBuyPrice: widget.walletAvgBuyPrice,
+              showWalletAvgBuy: fsShowAvgBuy,
+              onToggleWalletAvgBuy: widget.onToggleWalletAvgBuy == null
+                  ? null
+                  : () {
+                      setFsState(() => fsShowAvgBuy = !fsShowAvgBuy);
+                      widget.onToggleWalletAvgBuy!();
+                    },
+            ),
           ),
         ),
       ),
@@ -646,6 +674,9 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
           indicators: _indicators,
           hasDrawings: _drawings.isNotEmpty,
           lastHlinePrice: _lastHlinePrice,
+          showWalletAvgBuy: widget.showWalletAvgBuy,
+          walletAvgBuyPrice: widget.walletAvgBuyPrice,
+          onToggleWalletAvgBuy: widget.onToggleWalletAvgBuy,
           onToolChanged: _setTool,
           onIndicatorsChanged: (next) {
             setState(() => _indicators = next);
