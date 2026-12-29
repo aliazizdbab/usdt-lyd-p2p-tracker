@@ -16,6 +16,7 @@ import '../models/price_snapshot.dart';
 import '../screens/pro_chart_fullscreen_screen.dart';
 import '../services/chart_series_processor.dart';
 import '../services/database_service.dart';
+import '../services/timezone_service.dart';
 import '../theme/app_theme.dart';
 import 'custom_compare_card.dart';
 import 'pro_chart_toolbar.dart';
@@ -34,6 +35,9 @@ class CustomCompareChartCard extends StatefulWidget {
     this.walletAvgBuyPrice,
     this.showWalletAvgBuy = false,
     this.onToggleWalletAvgBuy,
+    this.tzOffsetSeconds,
+    this.tzLabel,
+    this.onOpenTimezonePicker,
   });
 
   final AppStrings strings;
@@ -46,6 +50,9 @@ class CustomCompareChartCard extends StatefulWidget {
   final double? walletAvgBuyPrice;
   final bool showWalletAvgBuy;
   final VoidCallback? onToggleWalletAvgBuy;
+  final int? tzOffsetSeconds;
+  final String? tzLabel;
+  final VoidCallback? onOpenTimezonePicker;
 
   static const int maxSeries = 6;
   static const String chartKey = 'custom_compare';
@@ -102,6 +109,7 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
   bool _loadingHtml = true;
 
   DrawingTool _activeTool = DrawingTool.none;
+  bool _magnetEnabled = false;
   ProChartIndicators _indicators = const ProChartIndicators();
   List<ChartDrawing> _drawings = const [];
   Map<String, List<TimedValue>> _rawByKey = const {};
@@ -148,7 +156,9 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
     if (keysChanged || versionChanged) {
       unawaited(_loadData(autoFit: keysChanged));
     } else if (oldWidget.showWalletAvgBuy != widget.showWalletAvgBuy ||
-        oldWidget.walletAvgBuyPrice != widget.walletAvgBuyPrice) {
+        oldWidget.walletAvgBuyPrice != widget.walletAvgBuyPrice ||
+        oldWidget.tzOffsetSeconds != widget.tzOffsetSeconds ||
+        oldWidget.tzLabel != widget.tzLabel) {
       unawaited(_pushToChart(autoFit: false));
     }
   }
@@ -274,8 +284,11 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
     final cfg = {
       'mode': 'compare',
       'isRtl': widget.strings.isArabic,
+      'isFullscreen': widget.isFullscreen,
       'title': widget.strings.customCompareChartTitle,
       'unit': _percentMode ? '%' : (widget.strings.isArabic ? 'د.ل' : 'LYD'),
+      'tzOffsetSec': widget.tzOffsetSeconds ?? AppTimezone.activeOffsetSeconds,
+      'tzLabel': widget.tzLabel ?? AppTimezone.utcOffsetLabel(),
       'percentMode': _percentMode,
       'autoFit': autoFit,
       'indicators': _indicators.toJsMap(),
@@ -370,6 +383,21 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
           setState(() => _activeTool = DrawingTool.none);
           await _controller.runJavaScript("window.setProTool('none');");
         }
+      } else if (type == 'drawingDeleted') {
+        final id = (msg['id'] as num?)?.toInt();
+        if (id != null) {
+          await _db.deleteChartDrawing(id);
+          await _loadDrawings();
+        }
+      } else if (type == 'drawingUpdated') {
+        final id = (msg['id'] as num?)?.toInt();
+        final colorHex = msg['colorHex'] as String?;
+        if (id != null && colorHex != null) {
+          await _db.updateChartDrawingColor(id, colorHex);
+          await _loadDrawings();
+        }
+      } else if (type == 'openTimezonePicker') {
+        widget.onOpenTimezonePicker?.call();
       }
     } catch (_) {}
   }
@@ -443,6 +471,9 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
               isFullscreen: true,
               walletAvgBuyPrice: widget.walletAvgBuyPrice,
               showWalletAvgBuy: fsShowAvgBuy,
+              tzOffsetSeconds: widget.tzOffsetSeconds,
+              tzLabel: widget.tzLabel,
+              onOpenTimezonePicker: widget.onOpenTimezonePicker,
               onToggleWalletAvgBuy: widget.onToggleWalletAvgBuy == null
                   ? null
                   : () {
@@ -677,6 +708,15 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
           showWalletAvgBuy: widget.showWalletAvgBuy,
           walletAvgBuyPrice: widget.walletAvgBuyPrice,
           onToggleWalletAvgBuy: widget.onToggleWalletAvgBuy,
+          magnetEnabled: _magnetEnabled,
+          onToggleMagnet: () {
+            setState(() => _magnetEnabled = !_magnetEnabled);
+            unawaited(
+              _controller.runJavaScript(
+                'window.setProMagnet($_magnetEnabled);',
+              ),
+            );
+          },
           onToolChanged: _setTool,
           onIndicatorsChanged: (next) {
             setState(() => _indicators = next);

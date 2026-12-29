@@ -9,6 +9,7 @@ import '../services/alert_engine.dart';
 import '../services/database_service.dart';
 import '../services/live_monitor_bridge.dart';
 import '../services/notification_service.dart';
+import '../services/timezone_service.dart';
 import '../theme/app_theme.dart';
 
 class AlertsScreen extends StatefulWidget {
@@ -590,9 +591,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
                                     ),
                                   ),
                                   Text(
-                                    ev.timestampLibya.length >= 16
-                                        ? ev.timestampLibya.substring(5, 16)
-                                        : ev.timestampLibya,
+                                    AppTimezone.formatShort(ev.timestampUtc),
                                     style: const TextStyle(
                                       fontSize: 10.5,
                                       color: AppColors.textMuted,

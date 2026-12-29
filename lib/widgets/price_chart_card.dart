@@ -7,6 +7,7 @@ import '../l10n/app_strings.dart';
 import '../models/app_settings.dart';
 import '../models/price_snapshot.dart';
 import '../services/chart_series_processor.dart';
+import '../services/timezone_service.dart';
 import '../theme/app_theme.dart';
 
 class PriceChartCard extends StatefulWidget {
@@ -76,7 +77,7 @@ class _PriceChartCardState extends State<PriceChartCard> {
   }
 
   String _xLabel(PriceSnapshot s) {
-    final ly = PriceSnapshot.toLibyaDateTime(s.timestampUtc);
+    final ly = AppTimezone.toLocal(s.timestampUtc);
     String two(int n) => n.toString().padLeft(2, '0');
     if (widget.timeframe == TimeframeFilter.h1 ||
         widget.timeframe == TimeframeFilter.h24) {
@@ -599,7 +600,7 @@ class _PriceChartCardState extends State<PriceChartCard> {
                     ),
                   ),
                   TextSpan(
-                    text: snap.timestampLibya,
+                    text: AppTimezone.formatFull(snap.timestampUtc),
                     style: const TextStyle(
                       color: AppColors.textSecondary,
                       fontWeight: FontWeight.w400,

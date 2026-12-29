@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_strings.dart';
 import '../services/portfolio_curve_calculator.dart';
+import '../services/timezone_service.dart';
 import '../services/wallet_calculator.dart';
 import '../theme/app_theme.dart';
 
@@ -83,17 +84,6 @@ class _WalletPortfolioChartCardState extends State<WalletPortfolioChartCard> {
     }
   }
 
-  String _formatScrubTimestamp(String timestampLibya) {
-    // Input format: YYYY-MM-DD HH:mm:ss
-    if (timestampLibya.length >= 16) {
-      final mm = timestampLibya.substring(5, 7);
-      final dd = timestampLibya.substring(8, 10);
-      final hhmm = timestampLibya.substring(11, 16);
-      return '$dd/$mm $hhmm';
-    }
-    return timestampLibya;
-  }
-
   String _formatMainValue(double value, PortfolioChartMode mode) {
     final prefix = mode == PortfolioChartMode.pnlLyd && value >= 0 ? '+' : '';
     return '$prefix${value.toStringAsFixed(2)}';
@@ -163,8 +153,9 @@ class _WalletPortfolioChartCardState extends State<WalletPortfolioChartCard> {
     final todayColor = todayPositive ? AppColors.buyGreen : AppColors.sellRed;
     final todaySign = todayPositive ? '+' : '';
 
-    final scrubLabel =
-        clampedScrub != null ? _formatScrubTimestamp(activePoint.timestampLibya) : '';
+    final scrubLabel = clampedScrub != null
+        ? AppTimezone.formatDayTime(activePoint.timestampUtc)
+        : '';
 
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
@@ -777,11 +768,12 @@ class _PortfolioAreaCurvePainter extends CustomPainter {
   final String scrubLabel;
 
   String _axisLabel(PortfolioCurvePoint p) {
-    final ts = p.timestampLibya;
+    final l = AppTimezone.toLocal(p.timestampUtc);
+    String two(int n) => n.toString().padLeft(2, '0');
     if (timeframe == PortfolioTimeframe.d1) {
-      return ts.length >= 16 ? ts.substring(11, 16) : ts;
+      return '${two(l.hour)}:${two(l.minute)}';
     }
-    return ts.length >= 10 ? ts.substring(5, 10) : ts;
+    return '${two(l.month)}-${two(l.day)}';
   }
 
   @override

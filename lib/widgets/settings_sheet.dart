@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/app_settings.dart';
+import '../services/timezone_service.dart';
 import '../theme/app_theme.dart';
+import 'timezone_picker_sheet.dart';
 
 class SettingsSheet extends StatefulWidget {
   const SettingsSheet({
@@ -173,6 +175,41 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 activeThumbColor: AppColors.buyGreen,
                 onChanged: (v) =>
                     _update(_draft.copyWith(showWalletAvgBuyLine: v)),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.public_rounded,
+                  color: AppColors.binanceGold,
+                  size: 20,
+                ),
+                title: Text(
+                  s.timezoneSetting,
+                  style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+                ),
+                subtitle: Text(
+                  AppTimezone.labelFor(_draft.timezoneId, isArabic: s.isArabic),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.binanceGold,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                trailing: const Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppColors.textMuted,
+                ),
+                onTap: () async {
+                  final picked = await showTimezonePickerSheet(
+                    context,
+                    strings: s,
+                    currentId: _draft.timezoneId,
+                  );
+                  if (picked != null && picked != _draft.timezoneId) {
+                    AppTimezone.setActive(picked);
+                    _update(_draft.copyWith(timezoneId: picked));
+                  }
+                },
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,

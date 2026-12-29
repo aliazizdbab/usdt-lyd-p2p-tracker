@@ -18,6 +18,7 @@ import '../services/live_monitor_bridge.dart';
 import '../services/lydollar_service.dart';
 import '../services/market_data_service.dart';
 import '../services/receipt_ocr_bridge.dart';
+import '../services/timezone_service.dart';
 import '../services/update_service.dart';
 import '../services/wallet_calculator.dart';
 import '../theme/app_theme.dart';
@@ -27,6 +28,7 @@ import '../widgets/history_table.dart';
 import '../widgets/price_chart_card.dart';
 import '../widgets/settings_sheet.dart';
 import '../widgets/summary_cards.dart';
+import '../widgets/timezone_picker_sheet.dart';
 import '../widgets/tradingview_chart_card.dart';
 import 'alerts_screen.dart';
 import 'analysis_screen.dart';
@@ -453,6 +455,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     final refreshChanged = next.refreshSeconds != _settings.refreshSeconds ||
         next.intervalMinutes != _settings.intervalMinutes;
     final keepChanged = next.keepScreenOn != _settings.keepScreenOn;
+    AppTimezone.setActive(next.timezoneId);
     setState(() {
       _settings = next;
       if (refreshChanged) {
@@ -615,6 +618,18 @@ class _DashboardScreenState extends State<DashboardScreen>
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<void> _openTimezonePicker() async {
+    final s = AppStrings(isArabic: _settings.isArabic);
+    final picked = await showTimezonePickerSheet(
+      context,
+      strings: s,
+      currentId: _settings.timezoneId,
+    );
+    if (picked != null && picked != _settings.timezoneId) {
+      await _applySettings(_settings.copyWith(timezoneId: picked));
+    }
+  }
+
   void _toggleShowWalletAvgBuy() {
     unawaited(
       _applySettings(
@@ -722,6 +737,9 @@ class _DashboardScreenState extends State<DashboardScreen>
             walletAvgBuyPrice: walletAvgBuyOpt,
             showWalletAvgBuy: _settings.showWalletAvgBuyLine,
             onToggleWalletAvgBuy: _toggleShowWalletAvgBuy,
+            tzOffsetSeconds: AppTimezone.activeOffsetSeconds,
+            tzLabel: AppTimezone.utcOffsetLabel(),
+            onOpenTimezonePicker: () => unawaited(_openTimezonePicker()),
             onKeysChanged: (nextKeys) {
               unawaited(
                 _applySettings(_settings.copyWith(compareChartKeys: nextKeys)),
@@ -746,13 +764,16 @@ class _DashboardScreenState extends State<DashboardScreen>
               walletAvgBuyPrice: walletAvgBuyOpt,
               showWalletAvgBuy: _settings.showWalletAvgBuyLine,
               onToggleWalletAvgBuy: _toggleShowWalletAvgBuy,
+              tzOffsetSeconds: AppTimezone.activeOffsetSeconds,
+              tzLabel: AppTimezone.utcOffsetLabel(),
+              onOpenTimezonePicker: () => unawaited(_openTimezonePicker()),
               onTimeframeChanged: (tf) async {
                 setState(() => _tvTimeframe = tf);
                 final rows = await _db.getSnapshots(timeframe: tf);
                 if (mounted) setState(() => _tvHistory = rows);
               },
               onMetricModeChanged: (m) => setState(() => _tvMetric = m),
-              onOpenFullscreen: (side, style, showEma, showSpread) {
+              onOpenFullscreen: (side, style, showEma, showSpread, interval) {
                 Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => TradingViewFullscreenScreen(
@@ -764,8 +785,12 @@ class _DashboardScreenState extends State<DashboardScreen>
                       initialStyle: style,
                       initialShowEma: showEma,
                       initialShowSpread: showSpread,
+                      initialInterval: interval,
                       walletAvgBuyPrice: walletAvgBuyOpt,
                       initialShowWalletAvgBuy: _settings.showWalletAvgBuyLine,
+                      tzOffsetSeconds: AppTimezone.activeOffsetSeconds,
+                      tzLabel: AppTimezone.utcOffsetLabel(),
+                      onOpenTimezonePicker: _openTimezonePicker,
                       onShowWalletAvgBuyChanged: (v) {
                         unawaited(
                           _applySettings(

@@ -663,4 +663,17 @@ class AppStrings {
   String get showWalletAvgBuySubtitle => isArabic
       ? 'يعرض خط متوسط تكلفة الشراء من محفظتك فوق الشارتات'
       : 'Overlays your Wallet average buy cost line on charts';
+
+  // v3.0.0 TradingView Studio Replica & App-Wide Auto/Country Timezone
+  String get timezoneSetting =>
+      isArabic ? 'التوقيت الزمني (حسب البلد)' : 'Timezone (By Country)';
+  String get timezoneAutoDesc =>
+      isArabic ? 'يطابق ساعة الهاتف تلقائياً' : 'Auto-matches device clock';
+  String get magnetMode => isArabic ? 'مغناطيس' : 'Magnet';
+  String get rotateScreen => isArabic ? 'تدوير' : 'Rotate';
+  String get goToLatest => isArabic ? 'آخر سعر' : 'Latest';
+  String get deleteDrawing => isArabic ? 'حذف' : 'Delete';
+  String get drawingSelectedHint => isArabic
+      ? 'اضغط على أي رسم لتعديل لونه أو حذفه'
+      : 'Tap any drawing to recolor or delete';
 }

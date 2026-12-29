@@ -13,6 +13,7 @@ import '../services/database_service.dart';
 import '../services/pdf_report_service.dart';
 import '../services/portfolio_curve_calculator.dart';
 import '../services/receipt_ocr_bridge.dart';
+import '../services/timezone_service.dart';
 import '../services/wallet_calculator.dart';
 import '../theme/app_theme.dart';
 import '../widgets/wallet_portfolio_chart_card.dart';
@@ -861,9 +862,7 @@ class _WalletScreenState extends State<WalletScreen> {
             ...filteredList.map((ev) {
               final tx = ev.transaction;
               final color = _typeColor(tx.type);
-              final shortDate = tx.timestampLibya.length >= 16
-                  ? tx.timestampLibya.substring(0, 16)
-                  : tx.timestampLibya;
+              final shortDate = AppTimezone.formatDateTimeMin(tx.timestampUtc);
               final hasPnl = ev.realizedPnlLyd != null;
               final txPnl = ev.realizedPnlLyd ?? 0.0;
               return Padding(
@@ -1328,9 +1327,10 @@ class _BatchReceiptReviewSheetState extends State<_BatchReceiptReviewSheet> {
                             feeCurrency: edited.feeCurrency,
                           ).netWalletUsdtDelta.abs()
                         : r.netUsdt;
-                    final ts = edited?.timestampLibya ??
-                        PriceSnapshot.formatLibyaTime(r.timestampUtc);
-                    final shortTs = ts.length >= 16 ? ts.substring(0, 16) : ts;
+                    final ts = edited != null
+                        ? AppTimezone.formatDateTimeMin(edited.timestampUtc)
+                        : AppTimezone.formatDateTimeMin(r.timestampUtc);
+                    final shortTs = ts;
 
                     final Color badgeColor;
                     final String badgeText;
@@ -1671,7 +1671,7 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
   }
 
   Future<void> _pickDateTime() async {
-    final lyNow = PriceSnapshot.toLibyaDateTime(_selectedUtc);
+    final lyNow = AppTimezone.toLocal(_selectedUtc);
     final date = await showDatePicker(
       context: context,
       initialDate: lyNow,
@@ -1686,7 +1686,7 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
     if (time == null || !mounted) return;
     final newLy = DateTime(date.year, date.month, date.day, time.hour, time.minute);
     setState(() {
-      _selectedUtc = newLy.subtract(const Duration(hours: 2)).toUtc();
+      _selectedUtc = AppTimezone.fromLocalToUtc(newLy);
     });
   }
 
@@ -1728,7 +1728,7 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
     final isInflow = _type == WalletTxType.buy || _type == WalletTxType.deposit;
     final showEntryModes = _type == WalletTxType.buy || _type == WalletTxType.sell;
     final suggested = _suggestedPriceFor(_type);
-    final lyStr = PriceSnapshot.formatLibyaTime(_selectedUtc);
+    final lyStr = AppTimezone.formatDateTimeMin(_selectedUtc);
 
     return SafeArea(
       child: Padding(

@@ -12,6 +12,7 @@ import 'services/database_service.dart';
 import 'services/live_monitor_bridge.dart';
 import 'services/lydollar_service.dart';
 import 'services/notification_service.dart';
+import 'services/timezone_service.dart';
 import 'theme/app_theme.dart';
 
 /// Headless Dart entrypoint invoked by Android's `LiveMonitorService` when
@@ -30,6 +31,7 @@ Future<void> liveMonitorMain() async {
     final lydollar = LydollarService();
     try {
       final settings = await AppSettings.load();
+  AppTimezone.setActive(settings.timezoneId);
       try {
         await lydollar.syncLatestPageOnly();
       } catch (e) {
@@ -85,6 +87,7 @@ Future<void> main() async {
   );
 
   final settings = await AppSettings.load();
+  AppTimezone.setActive(settings.timezoneId);
 
   await NotificationService.instance.initialize();
 

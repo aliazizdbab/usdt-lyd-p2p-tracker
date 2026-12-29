@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/price_snapshot.dart';
+import '../services/timezone_service.dart';
 import '../theme/app_theme.dart';
 
 class SummaryCards extends StatelessWidget {
@@ -40,7 +41,7 @@ class SummaryCards extends StatelessWidget {
         ? '${latest!.spreadPercent >= 0 ? '+' : ''}${latest!.spreadPercent.toStringAsFixed(2)}%'
         : '--';
     final lyTime = latest != null
-        ? latest!.timestampLibya.split(' ').last
+        ? AppTimezone.formatClock(latest!.timestampUtc)
         : '--:--:--';
     final countdownStr = _formatCountdown(secondsUntilNextSync);
 

@@ -61,6 +61,8 @@ class ProChartToolbar extends StatelessWidget {
     this.showWalletAvgBuy = false,
     this.walletAvgBuyPrice,
     this.onToggleWalletAvgBuy,
+    this.magnetEnabled = false,
+    this.onToggleMagnet,
   });
 
   final AppStrings strings;
@@ -78,6 +80,8 @@ class ProChartToolbar extends StatelessWidget {
   final bool showWalletAvgBuy;
   final double? walletAvgBuyPrice;
   final VoidCallback? onToggleWalletAvgBuy;
+  final bool magnetEnabled;
+  final VoidCallback? onToggleMagnet;
 
   @override
   Widget build(BuildContext context) {
@@ -117,6 +121,21 @@ class ProChartToolbar extends StatelessWidget {
               ),
             ),
             const Spacer(),
+            if (onToggleMagnet != null)
+              IconButton(
+                tooltip: s.magnetMode,
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                icon: Icon(
+                  Icons.adjust_rounded,
+                  size: 18,
+                  color: magnetEnabled
+                      ? const Color(0xFF2962FF)
+                      : AppColors.textMuted,
+                ),
+                onPressed: onToggleMagnet,
+              ),
             IconButton(
               tooltip: 'Fit',
               visualDensity: VisualDensity.compact,

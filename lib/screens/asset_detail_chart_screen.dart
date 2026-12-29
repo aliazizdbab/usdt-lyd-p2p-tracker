@@ -17,10 +17,12 @@ import '../models/price_snapshot.dart';
 import '../models/wallet_transaction.dart';
 import '../services/chart_series_processor.dart';
 import '../services/database_service.dart';
+import '../services/timezone_service.dart';
 import '../services/wallet_calculator.dart';
 import '../theme/app_theme.dart';
 import '../widgets/pro_chart_toolbar.dart';
 import '../widgets/pro_tradingview_html.dart';
+import '../widgets/timezone_picker_sheet.dart';
 import 'pro_chart_fullscreen_screen.dart';
 
 class AssetDetailChartScreen extends StatefulWidget {
@@ -53,6 +55,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
   double? _walletAvgBuyPrice;
 
   DrawingTool _activeTool = DrawingTool.none;
+  bool _magnetEnabled = false;
   ProChartIndicators _indicators = const ProChartIndicators();
   List<ChartDrawing> _drawings = const [];
 
@@ -172,6 +175,33 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
         if (mounted) {
           setState(() => _activeTool = DrawingTool.none);
           await _tvController.runJavaScript("window.setProTool('none');");
+        }
+      } else if (type == 'drawingDeleted') {
+        final id = (msg['id'] as num?)?.toInt();
+        if (id != null) {
+          await _db.deleteChartDrawing(id);
+          await _loadDrawings();
+        }
+      } else if (type == 'drawingUpdated') {
+        final id = (msg['id'] as num?)?.toInt();
+        final colorHex = msg['colorHex'] as String?;
+        if (id != null && colorHex != null) {
+          await _db.updateChartDrawingColor(id, colorHex);
+          await _loadDrawings();
+        }
+      } else if (type == 'openTimezonePicker' && mounted) {
+        final cur = await AppSettings.load();
+        if (!mounted) return;
+        final picked = await showTimezonePickerSheet(
+          context,
+          strings: widget.strings,
+          currentId: cur.timezoneId,
+        );
+        if (picked != null && picked != cur.timezoneId) {
+          AppTimezone.setActive(picked);
+          await cur.copyWith(timezoneId: picked).save();
+          if (mounted) setState(() {});
+          await _pushToTradingView(autoFit: false);
         }
       }
     } catch (_) {}
@@ -301,6 +331,9 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
       'title': widget.summary.labelFor(isArabic: widget.strings.isArabic),
       'unit': widget.summary.unit,
       'isRtl': widget.strings.isArabic,
+      'isFullscreen': false,
+      'tzOffsetSec': AppTimezone.activeOffsetSeconds,
+      'tzLabel': AppTimezone.utcOffsetLabel(),
       'autoFit': autoFit,
       'indicators': _indicators.toJsMap(),
       'labels': {
@@ -588,6 +621,15 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                               _canCompareP2P ? _walletAvgBuyPrice : null,
                           onToggleWalletAvgBuy:
                               _canCompareP2P ? _toggleWalletAvgBuy : null,
+                          magnetEnabled: _magnetEnabled,
+                          onToggleMagnet: () {
+                            setState(() => _magnetEnabled = !_magnetEnabled);
+                            unawaited(
+                              _tvController.runJavaScript(
+                                'window.setProMagnet($_magnetEnabled);',
+                              ),
+                            );
+                          },
                           onToolChanged: (tool) {
                             setState(() => _activeTool = tool);
                             unawaited(
@@ -706,9 +748,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
-                                  pt.timestampLibya.length >= 16
-                                      ? pt.timestampLibya.substring(0, 16)
-                                      : pt.timestampLibya,
+                                  AppTimezone.formatDateTimeMin(pt.timestampUtc),
                                   style: const TextStyle(
                                     fontSize: 12,
                                     color: AppColors.textSecondary,
@@ -866,11 +906,11 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                 if (idx < 0 || idx >= _history.length) {
                   return const SizedBox.shrink();
                 }
-                final raw = _history[idx].timestampLibya;
+                final fmt = AppTimezone.formatShort(_history[idx].timestampUtc);
                 return Padding(
                   padding: const EdgeInsets.only(top: 5),
                   child: Text(
-                    raw.length >= 10 ? raw.substring(5, 10) : raw,
+                    fmt.length >= 5 ? fmt.substring(0, 5) : fmt,
                     style: const TextStyle(
                       fontSize: 9.5,
                       color: AppColors.textMuted,
@@ -929,7 +969,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                       ),
                     ),
                     TextSpan(
-                      text: pt.timestampLibya,
+                      text: AppTimezone.formatFull(pt.timestampUtc),
                       style: const TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 9.5,

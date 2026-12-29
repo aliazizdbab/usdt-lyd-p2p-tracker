@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/lydollar_models.dart';
+import '../services/timezone_service.dart';
 import '../theme/app_theme.dart';
 import 'asset_detail_chart_screen.dart';
 
@@ -299,9 +300,7 @@ class AnalysisScreen extends StatelessWidget {
                   )
                 : Column(
                     children: news.take(20).map((n) {
-                      final dt = n.timestampLibya.length >= 16
-                          ? n.timestampLibya.substring(5, 16)
-                          : n.timestampLibya;
+                      final dt = AppTimezone.formatShort(n.timestampUtc);
                       return Container(
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: const EdgeInsets.all(11),

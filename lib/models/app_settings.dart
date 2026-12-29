@@ -1,5 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/timezone_service.dart';
+
 enum TimeframeFilter { h1, h24, d7, d30, all }
 
 enum PriceMetricMode { best, avg5 }
@@ -14,7 +16,7 @@ class AppSettings {
     this.filterOutliers = true,
     this.autoCheckUpdates = true,
     this.githubRepo = defaultGithubRepo,
-    this.chartViewMode = ChartViewMode.classic,
+    this.chartViewMode = ChartViewMode.tradingView,
     this.autoBackupToDrive = true,
     this.quietHoursEnabled = false,
     this.quietStartHour = 23,
@@ -29,6 +31,7 @@ class AppSettings {
     this.calcCommCurrency = 'lyd',
     this.calcCommValue = 1.0,
     this.showWalletAvgBuyLine = true,
+    this.timezoneId = AppTimezone.autoId,
   });
 
   static const String defaultGithubRepo = 'aliazizdbab/usdt-lyd-p2p-tracker';
@@ -78,6 +81,7 @@ class AppSettings {
   final String calcCommCurrency;
   final double calcCommValue;
   final bool showWalletAvgBuyLine;
+  final String timezoneId;
 
   bool get isArabic => languageCode == 'ar';
 
@@ -103,6 +107,7 @@ class AppSettings {
     String? calcCommCurrency,
     double? calcCommValue,
     bool? showWalletAvgBuyLine,
+    String? timezoneId,
   }) =>
       AppSettings(
         intervalMinutes: intervalMinutes ?? this.intervalMinutes,
@@ -127,6 +132,7 @@ class AppSettings {
         calcCommValue: calcCommValue ?? this.calcCommValue,
         showWalletAvgBuyLine:
             showWalletAvgBuyLine ?? this.showWalletAvgBuyLine,
+        timezoneId: timezoneId ?? this.timezoneId,
       );
 
   Map<String, dynamic> toBackupJson() => {
@@ -150,6 +156,7 @@ class AppSettings {
         'calc_comm_currency': calcCommCurrency,
         'calc_comm_value': calcCommValue,
         'show_wallet_avg_buy_line': showWalletAvgBuyLine,
+        'timezone_id': timezoneId,
       };
 
   AppSettings mergeFromBackupJson(Map<String, dynamic> json) {
@@ -186,6 +193,7 @@ class AppSettings {
       calcCommCurrency: json['calc_comm_currency'] as String?,
       calcCommValue: (json['calc_comm_value'] as num?)?.toDouble(),
       showWalletAvgBuyLine: json['show_wallet_avg_buy_line'] as bool?,
+      timezoneId: json['timezone_id'] as String?,
     );
   }
 
@@ -210,13 +218,16 @@ class AppSettings {
   static const _kCalcCommCurrency = 'calc_comm_currency';
   static const _kCalcCommValue = 'calc_comm_value';
   static const _kShowWalletAvgBuyLine = 'show_wallet_avg_buy_line';
+  static const _kTimezoneId = 'timezone_id';
 
   static Future<AppSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
     final rawMode = prefs.getString(_kChartViewMode);
-    final mode = rawMode == 'tradingview'
-        ? ChartViewMode.tradingView
-        : ChartViewMode.classic;
+    final mode = rawMode == 'classic'
+        ? ChartViewMode.classic
+        : ChartViewMode.tradingView;
+    final tzId = prefs.getString(_kTimezoneId) ?? AppTimezone.autoId;
+    AppTimezone.setActive(tzId);
     return AppSettings(
       intervalMinutes: prefs.getInt(_kInterval) ?? 1,
       refreshSeconds: prefs.getInt(_kRefreshSeconds) ?? 10,
@@ -241,6 +252,7 @@ class AppSettings {
       calcCommCurrency: prefs.getString(_kCalcCommCurrency) ?? 'lyd',
       calcCommValue: prefs.getDouble(_kCalcCommValue) ?? 1.0,
       showWalletAvgBuyLine: prefs.getBool(_kShowWalletAvgBuyLine) ?? true,
+      timezoneId: tzId,
     );
   }
 
@@ -270,5 +282,7 @@ class AppSettings {
     await prefs.setString(_kCalcCommCurrency, calcCommCurrency);
     await prefs.setDouble(_kCalcCommValue, calcCommValue);
     await prefs.setBool(_kShowWalletAvgBuyLine, showWalletAvgBuyLine);
+    await prefs.setString(_kTimezoneId, timezoneId);
+    AppTimezone.setActive(timezoneId);
   }
 }

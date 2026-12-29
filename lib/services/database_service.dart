@@ -130,6 +130,16 @@ class DatabaseService {
     await db.delete(_chartDrawingsTable, where: 'id = ?', whereArgs: [id]);
   }
 
+  Future<int> updateChartDrawingColor(int id, String colorHex) async {
+    final db = await database;
+    return db.update(
+      _chartDrawingsTable,
+      {'color_hex': colorHex},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
   Future<void> clearChartDrawings(String chartKey) async {
     final db = await database;
     await db.delete(

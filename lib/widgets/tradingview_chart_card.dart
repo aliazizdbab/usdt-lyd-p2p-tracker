@@ -15,6 +15,7 @@ import '../models/chart_drawing.dart';
 import '../models/price_snapshot.dart';
 import '../services/chart_series_processor.dart';
 import '../services/database_service.dart';
+import '../services/timezone_service.dart';
 import '../theme/app_theme.dart';
 import 'pro_chart_toolbar.dart';
 import 'pro_tradingview_html.dart';
@@ -22,6 +23,30 @@ import 'pro_tradingview_html.dart';
 enum TvSideMode { both, buy, sell }
 
 enum TvStyleMode { candles, area }
+
+enum TvCandleInterval {
+  m1(60, '1m'),
+  m5(300, '5m'),
+  m15(900, '15m'),
+  m30(1800, '30m'),
+  h1(3600, '1H'),
+  h4(14400, '4H'),
+  d1(86400, '1D');
+
+  const TvCandleInterval(this.bucketSec, this.label);
+  final int bucketSec;
+  final String label;
+
+  TimeframeFilter get recommendedLookback => switch (this) {
+        TvCandleInterval.m1 => TimeframeFilter.h24,
+        TvCandleInterval.m5 => TimeframeFilter.d7,
+        TvCandleInterval.m15 => TimeframeFilter.d30,
+        TvCandleInterval.m30 => TimeframeFilter.d30,
+        TvCandleInterval.h1 => TimeframeFilter.all,
+        TvCandleInterval.h4 => TimeframeFilter.all,
+        TvCandleInterval.d1 => TimeframeFilter.all,
+      };
+}
 
 class TradingViewChartCard extends StatefulWidget {
   const TradingViewChartCard({
@@ -38,9 +63,14 @@ class TradingViewChartCard extends StatefulWidget {
     this.initialStyle = TvStyleMode.candles,
     this.initialShowEma = false,
     this.initialShowSpread = false,
+    this.initialInterval = TvCandleInterval.m15,
     this.walletAvgBuyPrice,
     this.showWalletAvgBuy = false,
     this.onToggleWalletAvgBuy,
+    this.tzOffsetSeconds,
+    this.tzLabel,
+    this.onOpenTimezonePicker,
+    this.onRotateToggle,
   });
 
   final AppStrings strings;
@@ -55,14 +85,20 @@ class TradingViewChartCard extends StatefulWidget {
     TvStyleMode style,
     bool showEma,
     bool showSpread,
+    TvCandleInterval interval,
   )? onOpenFullscreen;
   final TvSideMode initialSide;
   final TvStyleMode initialStyle;
   final bool initialShowEma;
   final bool initialShowSpread;
+  final TvCandleInterval initialInterval;
   final double? walletAvgBuyPrice;
   final bool showWalletAvgBuy;
   final VoidCallback? onToggleWalletAvgBuy;
+  final int? tzOffsetSeconds;
+  final String? tzLabel;
+  final VoidCallback? onOpenTimezonePicker;
+  final VoidCallback? onRotateToggle;
 
   static const String chartKey = 'p2p_main';
 
@@ -78,9 +114,11 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
 
   late TvSideMode _sideMode;
   late TvStyleMode _styleMode;
+  late TvCandleInterval _interval;
   late bool _showSpread;
   late ProChartIndicators _indicators;
   DrawingTool _activeTool = DrawingTool.none;
+  bool _magnetEnabled = false;
   List<ChartDrawing> _drawings = const [];
 
   bool _pageReady = false;
@@ -91,6 +129,7 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
     super.initState();
     _sideMode = widget.initialSide;
     _styleMode = widget.initialStyle;
+    _interval = widget.initialInterval;
     _showSpread = widget.initialShowSpread;
     _indicators = ProChartIndicators(emaSma: widget.initialShowEma);
 
@@ -134,7 +173,9 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
         oldWidget.strings.isArabic != widget.strings.isArabic) {
       _pushDataToChart(autoFit: oldWidget.timeframe != widget.timeframe);
     } else if (oldWidget.showWalletAvgBuy != widget.showWalletAvgBuy ||
-        oldWidget.walletAvgBuyPrice != widget.walletAvgBuyPrice) {
+        oldWidget.walletAvgBuyPrice != widget.walletAvgBuyPrice ||
+        oldWidget.tzOffsetSeconds != widget.tzOffsetSeconds ||
+        oldWidget.tzLabel != widget.tzLabel) {
       _pushDataToChart(autoFit: false);
     }
   }
@@ -216,6 +257,21 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
           setState(() => _activeTool = DrawingTool.none);
           await _controller.runJavaScript("window.setProTool('none');");
         }
+      } else if (type == 'drawingDeleted') {
+        final id = (msg['id'] as num?)?.toInt();
+        if (id != null) {
+          await _db.deleteChartDrawing(id);
+          await _loadDrawings();
+        }
+      } else if (type == 'drawingUpdated') {
+        final id = (msg['id'] as num?)?.toInt();
+        final colorHex = msg['colorHex'] as String?;
+        if (id != null && colorHex != null) {
+          await _db.updateChartDrawingColor(id, colorHex);
+          await _loadDrawings();
+        }
+      } else if (type == 'openTimezonePicker') {
+        widget.onOpenTimezonePicker?.call();
       }
     } catch (_) {}
   }
@@ -263,13 +319,7 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
   List<Map<String, dynamic>> _buildBucketedPoints() {
     if (widget.snapshots.isEmpty) return const [];
     final useBest = widget.metricMode == PriceMetricMode.best;
-    final bucketSec = switch (widget.timeframe) {
-      TimeframeFilter.h1 => 60,
-      TimeframeFilter.h24 => 300,
-      TimeframeFilter.d7 => 1800,
-      TimeframeFilter.d30 => 7200,
-      TimeframeFilter.all => 14400,
-    };
+    final bucketSec = _interval.bucketSec;
 
     // Clean isolated spikes (like a single outlier ad jumping to 12.00)
     final cleanBuy = ChartSeriesProcessor.cleanSeries(
@@ -334,8 +384,12 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
     final cfg = {
       'mode': 'p2p',
       'isRtl': widget.strings.isArabic,
+      'isFullscreen': widget.isFullscreen,
       'title': 'USDT/LYD • Binance P2P',
       'unit': widget.strings.lyd,
+      'intervalLabel': _interval.label,
+      'tzOffsetSec': widget.tzOffsetSeconds ?? AppTimezone.activeOffsetSeconds,
+      'tzLabel': widget.tzLabel ?? AppTimezone.utcOffsetLabel(),
       'side': _sideMode.name,
       'style': _styleMode.name,
       'showSpread': _showSpread,
@@ -359,14 +413,6 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
       await _controller.runJavaScript('window.setProChartData(${jsonEncode(cfg)});');
     } catch (_) {}
   }
-
-  String _tfLabel(TimeframeFilter tf) => switch (tf) {
-        TimeframeFilter.h1 => '1H',
-        TimeframeFilter.h24 => '24H',
-        TimeframeFilter.d7 => '7D',
-        TimeframeFilter.d30 => '30D',
-        TimeframeFilter.all => widget.strings.isArabic ? 'الكل' : 'All',
-      };
 
   @override
   Widget build(BuildContext context) {
@@ -475,39 +521,54 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
           ),
         ),
         const SizedBox(height: 6),
-        // Timeframes
-        Row(
-          children: [
-            for (final tf in TimeframeFilter.values) ...[
-              Expanded(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => widget.onTimeframeChanged(tf),
+        // TradingView Candle Interval Strip (1m | 5m | 15m | 30m | 1H | 4H | 1D)
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final iv in TvCandleInterval.values) ...[
+                InkWell(
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: () {
+                    setState(() => _interval = iv);
+                    final targetTf = iv.recommendedLookback;
+                    if (widget.timeframe != targetTf) {
+                      widget.onTimeframeChanged(targetTf);
+                    }
+                    _pushDataToChart(autoFit: true);
+                  },
                   child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 5),
-                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 5,
+                    ),
                     decoration: BoxDecoration(
-                      color: widget.timeframe == tf
-                          ? AppColors.binanceGold
+                      color: _interval == iv
+                          ? const Color(0xFF2962FF).withValues(alpha: 0.22)
                           : AppColors.surfaceElevated,
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: _interval == iv
+                            ? const Color(0xFF2962FF)
+                            : AppColors.border,
+                      ),
                     ),
                     child: Text(
-                      _tfLabel(tf),
+                      iv.label,
                       style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w800,
-                        color: widget.timeframe == tf
-                            ? AppColors.background
+                        color: _interval == iv
+                            ? const Color(0xFF60A5FA)
                             : AppColors.textSecondary,
                       ),
                     ),
                   ),
                 ),
-              ),
-              if (tf != TimeframeFilter.all) const SizedBox(width: 4),
+                const SizedBox(width: 4),
+              ],
             ],
-          ],
+          ),
         ),
         const SizedBox(height: 6),
         ProChartToolbar(
@@ -519,6 +580,15 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
           showWalletAvgBuy: widget.showWalletAvgBuy,
           walletAvgBuyPrice: widget.walletAvgBuyPrice,
           onToggleWalletAvgBuy: widget.onToggleWalletAvgBuy,
+          magnetEnabled: _magnetEnabled,
+          onToggleMagnet: () {
+            setState(() => _magnetEnabled = !_magnetEnabled);
+            unawaited(
+              _controller.runJavaScript(
+                'window.setProMagnet($_magnetEnabled);',
+              ),
+            );
+          },
           onToolChanged: (tool) {
             setState(() => _activeTool = tool);
             unawaited(_controller.runJavaScript("window.setProTool('${tool.name}');"));
@@ -545,6 +615,7 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
                     _styleMode,
                     _indicators.emaSma,
                     _showSpread,
+                    _interval,
                   ),
         ),
       ],
@@ -552,12 +623,49 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
 
     if (widget.isFullscreen) {
       return Padding(
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(6),
         child: Column(
           children: [
             toolbar,
-            const SizedBox(height: 8),
-            Expanded(child: chartBox),
+            const SizedBox(height: 6),
+            Expanded(
+              child: Row(
+                children: [
+                  _StudioLeftRail(
+                    activeTool: _activeTool,
+                    magnetEnabled: _magnetEnabled,
+                    hasDrawings: _drawings.isNotEmpty,
+                    onToolChanged: (tool) {
+                      setState(() => _activeTool = tool);
+                      unawaited(
+                        _controller
+                            .runJavaScript("window.setProTool('${tool.name}');"),
+                      );
+                    },
+                    onToggleMagnet: () {
+                      setState(() => _magnetEnabled = !_magnetEnabled);
+                      unawaited(
+                        _controller.runJavaScript(
+                          'window.setProMagnet($_magnetEnabled);',
+                        ),
+                      );
+                    },
+                    onUndo: () async {
+                      if (_drawings.isEmpty || _drawings.last.id == null) return;
+                      await _db.deleteChartDrawing(_drawings.last.id!);
+                      await _loadDrawings();
+                    },
+                    onClear: () async {
+                      await _db.clearChartDrawings(TradingViewChartCard.chartKey);
+                      await _loadDrawings();
+                    },
+                    onRotateToggle: widget.onRotateToggle,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(child: chartBox),
+                ],
+              ),
+            ),
           ],
         ),
       );
@@ -604,10 +712,135 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
           toolbar,
           const SizedBox(height: 8),
           SizedBox(
-            height: (_indicators.rsi || _indicators.macd) ? 460 : 360,
+            height: (_indicators.rsi || _indicators.macd) ? 480 : 380,
             child: chartBox,
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _StudioLeftRail extends StatelessWidget {
+  const _StudioLeftRail({
+    required this.activeTool,
+    required this.magnetEnabled,
+    required this.hasDrawings,
+    required this.onToolChanged,
+    required this.onToggleMagnet,
+    required this.onUndo,
+    required this.onClear,
+    this.onRotateToggle,
+  });
+
+  final DrawingTool activeTool;
+  final bool magnetEnabled;
+  final bool hasDrawings;
+  final ValueChanged<DrawingTool> onToolChanged;
+  final VoidCallback onToggleMagnet;
+  final VoidCallback onUndo;
+  final VoidCallback onClear;
+  final VoidCallback? onRotateToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = <(DrawingTool, IconData)>[
+      (DrawingTool.none, Icons.pan_tool_alt_rounded),
+      (DrawingTool.hline, Icons.horizontal_rule_rounded),
+      (DrawingTool.trendline, Icons.show_chart_rounded),
+      (DrawingTool.ruler, Icons.straighten_rounded),
+      (DrawingTool.fibRet, Icons.stacked_line_chart_rounded),
+      (DrawingTool.fibExt, Icons.trending_up_rounded),
+      (DrawingTool.channel, Icons.view_stream_rounded),
+      (DrawingTool.box, Icons.crop_square_rounded),
+      (DrawingTool.note, Icons.sticky_note_2_outlined),
+    ];
+
+    return Container(
+      width: 38,
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E222D),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFF2A2E39)),
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          children: [
+            for (final it in items)
+              _RailIcon(
+                icon: it.$2,
+                active: activeTool == it.$1,
+                onTap: () => onToolChanged(it.$1),
+              ),
+            const Divider(height: 10, color: Color(0xFF2A2E39)),
+            _RailIcon(
+              icon: Icons.adjust_rounded,
+              active: magnetEnabled,
+              activeColor: const Color(0xFF2962FF),
+              onTap: onToggleMagnet,
+            ),
+            if (onRotateToggle != null)
+              _RailIcon(
+                icon: Icons.screen_rotation_rounded,
+                active: false,
+                onTap: onRotateToggle!,
+              ),
+            if (hasDrawings) ...[
+              _RailIcon(
+                icon: Icons.undo_rounded,
+                active: false,
+                onTap: onUndo,
+              ),
+              _RailIcon(
+                icon: Icons.delete_outline_rounded,
+                active: false,
+                activeColor: const Color(0xFFF23645),
+                onTap: onClear,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RailIcon extends StatelessWidget {
+  const _RailIcon({
+    required this.icon,
+    required this.active,
+    required this.onTap,
+    this.activeColor = const Color(0xFF2962FF),
+  });
+
+  final IconData icon;
+  final bool active;
+  final VoidCallback onTap;
+  final Color activeColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(7),
+        onTap: onTap,
+        child: Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            color: active
+                ? activeColor.withValues(alpha: 0.22)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: Icon(
+            icon,
+            size: 17,
+            color: active ? activeColor : const Color(0xFF9598A1),
+          ),
+        ),
       ),
     );
   }

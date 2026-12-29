@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/price_snapshot.dart';
+import '../services/timezone_service.dart';
 import '../theme/app_theme.dart';
 
 class HistoryTable extends StatelessWidget {
@@ -116,9 +117,7 @@ class HistoryTable extends StatelessWidget {
                   DataColumn(label: Text(strings.colSpread)),
                 ],
                 rows: recent.take(15).map((s) {
-                  final shortTime = s.timestampLibya.length >= 16
-                      ? s.timestampLibya.substring(5, 16)
-                      : s.timestampLibya;
+                  final shortTime = AppTimezone.formatShort(s.timestampUtc);
                   return DataRow(
                     cells: [
                       DataCell(
