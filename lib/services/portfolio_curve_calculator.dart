@@ -36,6 +36,7 @@ class PortfolioCurvePoint {
     required this.usdtBalance,
     required this.pnlLyd,
     required this.sellPriceLyd,
+    this.lydCashBalance = 0.0,
   });
 
   final DateTime timestampUtc;
@@ -44,6 +45,7 @@ class PortfolioCurvePoint {
   final double usdtBalance;
   final double pnlLyd;
   final double sellPriceLyd;
+  final double lydCashBalance;
 
   double valueFor(PortfolioChartMode mode) {
     switch (mode) {
@@ -88,6 +90,7 @@ class TodayPnlResult {
 class _RunningWalletState {
   double currentUsdt = 0.0;
   double holdingCostLyd = 0.0;
+  double currentLydCash = 0.0;
   double totalInLyd = 0.0;
   double totalOutLyd = 0.0;
   double lastTxPrice = 0.0;
@@ -99,7 +102,7 @@ class _RunningWalletState {
     final usdtFee = tx.feeCurrency == FeeCurrency.usdt ? fee : 0.0;
     final lydFee = tx.feeCurrency == FeeCurrency.lyd ? fee : 0.0;
 
-    if (price > 0) {
+    if (!tx.type.isLydOnly && price > 0) {
       lastTxPrice = price;
     }
 
@@ -109,7 +112,15 @@ class _RunningWalletState {
         final costLyd = (usdt * price) + lydFee;
         currentUsdt += netUsdt;
         holdingCostLyd += costLyd;
-        totalInLyd += costLyd;
+        if (tx.fundingMode == TxFundingMode.walletCash) {
+          final usedCash = math.min(currentLydCash, costLyd);
+          final externalAdded = math.max(0.0, costLyd - usedCash);
+          currentLydCash = math.max(0.0, currentLydCash - usedCash);
+          if (currentLydCash <= 1e-6) currentLydCash = 0.0;
+          totalInLyd += externalAdded;
+        } else {
+          totalInLyd += costLyd;
+        }
 
       case WalletTxType.sell:
         final usdtOut = usdt + usdtFee;
@@ -124,7 +135,11 @@ class _RunningWalletState {
           currentUsdt = 0.0;
           holdingCostLyd = 0.0;
         }
-        totalOutLyd += proceedsLyd;
+        if (tx.fundingMode == TxFundingMode.walletCash) {
+          currentLydCash += proceedsLyd;
+        } else {
+          totalOutLyd += proceedsLyd;
+        }
 
       case WalletTxType.deposit:
         final netUsdt = math.max(0.0, usdt - usdtFee);
@@ -150,6 +165,17 @@ class _RunningWalletState {
           final proceedsLyd = math.max(0.0, (usdt * price) - lydFee);
           totalOutLyd += proceedsLyd;
         }
+
+      case WalletTxType.depositLyd:
+        final netCash = math.max(0.0, price - lydFee);
+        currentLydCash += netCash;
+        totalInLyd += price;
+
+      case WalletTxType.withdrawLyd:
+        final netOut = math.max(0.0, price - lydFee);
+        currentLydCash = math.max(0.0, currentLydCash - price);
+        if (currentLydCash <= 1e-6) currentLydCash = 0.0;
+        totalOutLyd += netOut;
     }
   }
 }
@@ -274,7 +300,7 @@ class PortfolioCurveCalculator {
         priceAtT = safeLivePrice;
       }
 
-      final lydValue = state.currentUsdt * priceAtT;
+      final lydValue = (state.currentUsdt * priceAtT) + state.currentLydCash;
       final pnlLyd = (state.totalOutLyd + lydValue) - state.totalInLyd;
 
       points.add(
@@ -285,6 +311,7 @@ class PortfolioCurveCalculator {
           usdtBalance: state.currentUsdt.isFinite ? state.currentUsdt : 0.0,
           pnlLyd: pnlLyd.isFinite ? pnlLyd : 0.0,
           sellPriceLyd: priceAtT.isFinite ? priceAtT : 0.0,
+          lydCashBalance: state.currentLydCash.isFinite ? state.currentLydCash : 0.0,
         ),
       );
     }
@@ -357,7 +384,7 @@ class PortfolioCurveCalculator {
             ? firstSnapAfterRef
             : (refState.lastTxPrice > 0 ? refState.lastTxPrice : safeLivePrice));
 
-    final valueAtRef = refState.currentUsdt * refPrice;
+    final valueAtRef = (refState.currentUsdt * refPrice) + refState.currentLydCash;
     final netPnlAtRef = (refState.totalOutLyd + valueAtRef) - refState.totalInLyd;
     final totalInAtRef = refState.totalInLyd;
 
@@ -365,6 +392,7 @@ class PortfolioCurveCalculator {
     final nowState = _RunningWalletState()
       ..currentUsdt = refState.currentUsdt
       ..holdingCostLyd = refState.holdingCostLyd
+      ..currentLydCash = refState.currentLydCash
       ..totalInLyd = refState.totalInLyd
       ..totalOutLyd = refState.totalOutLyd
       ..lastTxPrice = refState.lastTxPrice;
@@ -377,7 +405,7 @@ class PortfolioCurveCalculator {
 
     final effectiveNowPrice =
         safeLivePrice > 0 ? safeLivePrice : (nowState.lastTxPrice > 0 ? nowState.lastTxPrice : refPrice);
-    final valueNow = nowState.currentUsdt * effectiveNowPrice;
+    final valueNow = (nowState.currentUsdt * effectiveNowPrice) + nowState.currentLydCash;
     final netPnlNow = (nowState.totalOutLyd + valueNow) - nowState.totalInLyd;
     final totalInNow = nowState.totalInLyd;
 

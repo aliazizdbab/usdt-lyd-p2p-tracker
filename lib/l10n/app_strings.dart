@@ -676,4 +676,73 @@ class AppStrings {
   String get drawingSelectedHint => isArabic
       ? 'اضغط على أي رسم لتعديل لونه أو حذفه'
       : 'Tap any drawing to recolor or delete';
+
+  // v3.1.0 Dual-Ledger Wallet, Reclassifier, Source Classification & Pinned Charts
+  String get txDepositLyd => isArabic ? 'إيداع د.ل' : 'LYD In';
+  String get txWithdrawLyd => isArabic ? 'سحب د.ل' : 'LYD Out';
+  String get walletLydCash => isArabic ? 'كاش المحفظة (د.ل)' : 'Wallet LYD Cash';
+  String get walletTotalEquity =>
+      isArabic ? 'إجمالي المحفظة (USDT + كاش)' : 'Total Equity (USDT + Cash)';
+  String get dipTradingGain => isArabic ? 'مكسب تداول الهبوط' : 'Dip Trade Gain';
+  String get fundingExternalBuy => isArabic ? 'مال خارجي جديد' : 'New External Cash';
+  String get fundingWalletCashBuy =>
+      isArabic ? 'من كاش المحفظة د.ل' : 'From Wallet LYD Cash';
+  String get fundingWalletCashSell =>
+      isArabic ? 'إبقاء د.ل بالمحفظة (تداول)' : 'Keep LYD in Wallet (Trade)';
+  String get fundingExternalSell =>
+      isArabic ? 'سحب خارج المحفظة' : 'Withdraw Outside Wallet';
+  String get fundingModeBuyTitle =>
+      isArabic ? 'مصدر الدفع بالدينار' : 'LYD Funding Source';
+  String get fundingModeSellTitle =>
+      isArabic ? 'وجهة المبلغ بالدينار' : 'LYD Proceeds Destination';
+  String get reclassifyBtn => isArabic ? 'تصنيف المعاملات' : 'Classify Txs';
+  String get reclassifyTitle =>
+      isArabic ? 'تصنيف المعاملات القديمة والجديدة' : 'Classify Transactions';
+  String get reclassifySubtitle => isArabic
+      ? 'حدّد هل الأموال من رأس مال خارجي أم تدوير من كاش المحفظة لحساب الربح الفعلي بدقة'
+      : 'Choose external capital vs recycled wallet cash for exact true P&L';
+  String get smartAutoClassifyBtn =>
+      isArabic ? 'تطبيق التصنيف الذكي التلقائي' : 'Apply Smart Auto-Classify';
+  String get resetAllExternalBtn =>
+      isArabic ? 'الكل مال خارجي' : 'All External';
+  String get saveClassificationBtn =>
+      isArabic ? 'حفظ التصنيف' : 'Save Changes';
+  String get livePreviewLabel => isArabic ? 'معاينة فورية' : 'Live Preview';
+  String get txNowLabel => isArabic ? 'الآن' : 'Now';
+  String get txRealizedLabel => isArabic ? 'محقق' : 'Realized';
+  String get txDipSavedLabel => isArabic ? 'وفر هبوط' : 'Dip Gain';
+  String get lydCashAmountLabel => isArabic ? 'المبلغ بالدينار (د.ل)' : 'Amount (LYD)';
+  String get externalCapitalIn => isArabic ? 'رأس المال الخارجي' : 'External Capital In';
+  String get externalWithdrawnOut => isArabic ? 'المسحوبات الخارجية' : 'External Out';
+
+  // Source Classification & Pinned Custom Charts
+  String get filterBySource => isArabic ? 'المصدر' : 'Source';
+  String get allSources => isArabic ? 'الكل' : 'All';
+  String get groupBySource => isArabic ? 'تجميع حسب المصدر' : 'Group by Source';
+  String get pinnedCustomChartsTitle =>
+      isArabic ? 'الشارتات المخصصة المثبتة' : 'Pinned Custom Charts';
+  String get createCustomChartBtn =>
+      isArabic ? 'شارت مخصص جديد' : 'New Custom Chart';
+  String get editCustomChartTitle =>
+      isArabic ? 'تعديل الشارت المخصص' : 'Edit Custom Chart';
+  String get chartTitleLabel => isArabic ? 'اسم الشارت' : 'Chart Title';
+  String get chartTitleHint => isArabic
+      ? 'مثال: مقارنة الدولار كاش بين المصادر'
+      : 'e.g. USD Cash Across Sources';
+  String get pinToHomeLabel =>
+      isArabic ? 'تثبيت في الشاشة الرئيسية' : 'Pin to Home Screen';
+  String get unpinChartAction =>
+      isArabic ? 'إلغاء التثبيت' : 'Unpin';
+  String get deleteChartAction => isArabic ? 'حذف الشارت' : 'Delete Chart';
+  String get editChartAction => isArabic ? 'تعديل الشارت' : 'Edit Chart';
+  String get selectAtLeastOnePrice => isArabic
+      ? 'اختر سعراً واحداً على الأقل'
+      : 'Select at least one price series';
+  String get presetCashAcrossSources =>
+      isArabic ? 'الدولار كاش عبر المصادر' : 'USD Cash Across Sources';
+  String get presetP2pVsSources =>
+      isArabic ? 'P2P ضد الكاش والصك' : 'P2P vs Cash & Check';
+  String get styleCandles => isArabic ? 'شموع' : 'Candles';
+  String get styleLineArea => isArabic ? 'مساحة' : 'Area';
+  String get save => isArabic ? 'حفظ' : 'Save';
 }

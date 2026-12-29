@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_strings.dart';
 import '../models/app_settings.dart';
 import '../models/lydollar_models.dart';
+import '../models/price_series_key.dart';
 import '../models/price_snapshot.dart';
 import '../screens/asset_detail_chart_screen.dart';
 import '../theme/app_theme.dart';
@@ -13,6 +14,7 @@ class CustomCompareCard extends StatelessWidget {
     required this.strings,
     required this.latestP2p,
     required this.libyaSummaries,
+    this.bySourceSummaries = const [],
     required this.pinnedKeys,
     required this.onKeysChanged,
   });
@@ -20,20 +22,26 @@ class CustomCompareCard extends StatelessWidget {
   final AppStrings strings;
   final PriceSnapshot? latestP2p;
   final List<LydollarAssetSummary> libyaSummaries;
+  final List<LydollarAssetSummary> bySourceSummaries;
   final List<String> pinnedKeys;
   final ValueChanged<List<String>> onKeysChanged;
 
-  static const List<String> p2pKeys = [
-    'p2p_buy',
-    'p2p_sell',
-    'p2p_buy_avg',
-    'p2p_sell_avg',
-    'p2p_spread',
-  ];
+  static const List<String> p2pKeys = PriceSeriesKey.p2pKeys;
 
-  LydollarAssetSummary? _findLibya(String key) {
+  LydollarAssetSummary? _findLibya(String rawKey) {
+    final parsed = PriceSeriesKey.parse(rawKey);
+    if (parsed.source != null) {
+      for (final s in bySourceSummaries) {
+        if (s.assetKey == parsed.assetKey && s.latestSource == parsed.source) {
+          return s;
+        }
+      }
+    }
     for (final s in libyaSummaries) {
-      if (s.assetKey == key) return s;
+      if (s.assetKey == parsed.assetKey) return s;
+    }
+    for (final s in bySourceSummaries) {
+      if (s.assetKey == parsed.assetKey) return s;
     }
     return null;
   }
@@ -57,6 +65,7 @@ class CustomCompareCard extends StatelessWidget {
           strings: strings,
           latestP2p: latestP2p,
           libyaSummaries: libyaSummaries,
+          bySourceSummaries: bySourceSummaries,
           initialKeys: pinnedKeys,
           onKeysChanged: onKeysChanged,
         ),
@@ -206,6 +215,8 @@ class CustomCompareCard extends StatelessWidget {
                                     builder: (_) => AssetDetailChartScreen(
                                       strings: s,
                                       summary: tileData.summary!,
+                                      sourceFilter:
+                                          PriceSeriesKey.parse(key).source,
                                     ),
                                   ),
                                 );
@@ -286,7 +297,8 @@ class CustomCompareCard extends StatelessWidget {
       deltaText = '$sign${diff.toStringAsFixed(2)} ($sign${pct.toStringAsFixed(1)}%)';
     }
 
-    final accent = switch (key) {
+    final parsedKey = PriceSeriesKey.parse(key);
+    final accent = switch (parsedKey.assetKey) {
       'usd_cash' ||
       'usd_cash_tripoli' ||
       'usd_cash_benghazi' ||
@@ -309,7 +321,7 @@ class CustomCompareCard extends StatelessWidget {
       unit: summary.unit,
       deltaText: deltaText,
       sourceText: LydollarRatePoint.sourceLabel(
-        summary.latestSource,
+        parsedKey.source ?? summary.latestSource,
         isArabic: s.isArabic,
       ),
       accent: accent,
@@ -475,6 +487,7 @@ class _CustomizeCompareSheet extends StatefulWidget {
     required this.strings,
     required this.latestP2p,
     required this.libyaSummaries,
+    this.bySourceSummaries = const [],
     required this.initialKeys,
     required this.onKeysChanged,
   });
@@ -482,6 +495,7 @@ class _CustomizeCompareSheet extends StatefulWidget {
   final AppStrings strings;
   final PriceSnapshot? latestP2p;
   final List<LydollarAssetSummary> libyaSummaries;
+  final List<LydollarAssetSummary> bySourceSummaries;
   final List<String> initialKeys;
   final ValueChanged<List<String>> onKeysChanged;
 
@@ -491,6 +505,7 @@ class _CustomizeCompareSheet extends StatefulWidget {
 
 class _CustomizeCompareSheetState extends State<_CustomizeCompareSheet> {
   late List<String> _selected;
+  String? _activeSource;
 
   @override
   void initState() {
@@ -653,37 +668,90 @@ class _CustomizeCompareSheetState extends State<_CustomizeCompareSheet> {
                       ),
                       const SizedBox(height: 14),
                       Text(
-                        s.isArabic ? 'أسعار السوق الليبي' : 'Libya Market Rates',
+                        s.isArabic
+                            ? 'أسعار السوق الليبي (حسب المصدر)'
+                            : 'Libya Market Rates (By Source)',
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w800,
                           color: AppColors.infoBlue,
                         ),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 8),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final src in <String?>[
+                              null,
+                              PriceSeriesKey.lydollarSource,
+                              PriceSeriesKey.almashhadSource,
+                              PriceSeriesKey.dollar2daySource,
+                              PriceSeriesKey.derivedSource,
+                            ]) ...[
+                              Padding(
+                                padding: const EdgeInsetsDirectional.only(end: 6),
+                                child: ChoiceChip(
+                                  label: Text(
+                                    PriceSeriesKey.sourceLabel(
+                                      src,
+                                      isArabic: s.isArabic,
+                                    ),
+                                  ),
+                                  selected: _activeSource == src,
+                                  selectedColor: PriceSeriesKey.sourceColor(src)
+                                      .withValues(alpha: 0.2),
+                                  labelStyle: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: _activeSource == src
+                                        ? PriceSeriesKey.sourceColor(src)
+                                        : AppColors.textSecondary,
+                                  ),
+                                  onSelected: (_) =>
+                                      setState(() => _activeSource = src),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
                       Wrap(
                         spacing: 6,
                         runSpacing: 6,
-                        children: widget.libyaSummaries.map((item) {
-                          final selected = _selected.contains(item.assetKey);
+                        children: (_activeSource == null
+                                ? widget.libyaSummaries
+                                : widget.bySourceSummaries
+                                    .where((e) => e.latestSource == _activeSource)
+                                    .toList())
+                            .map((item) {
+                          final key = _activeSource == null
+                              ? item.assetKey
+                              : PriceSeriesKey.compose(
+                                  item.assetKey,
+                                  _activeSource,
+                                );
+                          final selected = _selected.contains(key);
                           final priceStr = item.latestPrice.toStringAsFixed(
                             item.latestPrice >= 100 ? 0 : 2,
                           );
+                          final color = _activeSource == null
+                              ? AppColors.infoBlue
+                              : PriceSeriesKey.sourceColor(_activeSource);
                           return FilterChip(
                             label: Text(
                               '${item.labelFor(isArabic: s.isArabic)} ($priceStr)',
                             ),
                             selected: selected,
-                            selectedColor: AppColors.infoBlue.withValues(alpha: 0.2),
-                            checkmarkColor: AppColors.infoBlue,
+                            selectedColor: color.withValues(alpha: 0.2),
+                            checkmarkColor: color,
                             labelStyle: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
-                              color: selected
-                                  ? AppColors.infoBlue
-                                  : AppColors.textPrimary,
+                              color: selected ? color : AppColors.textPrimary,
                             ),
-                            onSelected: (_) => _toggle(item.assetKey),
+                            onSelected: (_) => _toggle(key),
                           );
                         }).toList(),
                       ),

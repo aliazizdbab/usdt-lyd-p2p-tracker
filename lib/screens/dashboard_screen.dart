@@ -7,6 +7,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import '../l10n/app_strings.dart';
 import '../models/app_settings.dart';
 import '../models/lydollar_models.dart';
+import '../models/pinned_custom_chart.dart';
 import '../models/price_snapshot.dart';
 import '../models/wallet_transaction.dart';
 import '../services/background_service.dart';
@@ -22,6 +23,7 @@ import '../services/timezone_service.dart';
 import '../services/update_service.dart';
 import '../services/wallet_calculator.dart';
 import '../theme/app_theme.dart';
+import '../widgets/custom_chart_builder_sheet.dart';
 import '../widgets/custom_compare_card.dart';
 import '../widgets/custom_compare_chart_card.dart';
 import '../widgets/history_table.dart';
@@ -80,7 +82,9 @@ class _DashboardScreenState extends State<DashboardScreen>
   List<PriceSnapshot> _recent = const [];
   List<WalletTransaction> _transactions = const [];
   List<LydollarAssetSummary> _lydollarSummaries = const [];
+  List<LydollarAssetSummary> _lydollarBySource = const [];
   List<LydollarNewsItem> _lydollarNews = const [];
+  List<PinnedCustomChart> _pinnedCharts = const [];
   int _totalCount = 0;
   int _activeAlertsCount = 0;
   int _dbDataVersion = 0;
@@ -263,6 +267,8 @@ class _DashboardScreenState extends State<DashboardScreen>
       _db.getActiveAlertRuleCount(),
       _db.getAllLydollarAssetSummaries(),
       _db.getLydollarNews(limit: 40),
+      _db.getLydollarAssetSummariesBySource(),
+      _db.getPinnedCharts(),
     ]);
 
     if (!mounted) return;
@@ -277,8 +283,63 @@ class _DashboardScreenState extends State<DashboardScreen>
       _activeAlertsCount = results[7] as int;
       _lydollarSummaries = results[8] as List<LydollarAssetSummary>;
       _lydollarNews = results[9] as List<LydollarNewsItem>;
+      _lydollarBySource = results[10] as List<LydollarAssetSummary>;
+      _pinnedCharts = results[11] as List<PinnedCustomChart>;
       _dbDataVersion += 1;
     });
+  }
+
+  Future<void> _openCustomChartBuilder({
+    PinnedCustomChart? existing,
+    List<String>? initialKeys,
+  }) async {
+    final s = AppStrings(isArabic: _settings.isArabic);
+    final saved = await showModalBottomSheet<PinnedCustomChart>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => Directionality(
+        textDirection: _settings.isArabic ? TextDirection.rtl : TextDirection.ltr,
+        child: CustomChartBuilderSheet(
+          strings: s,
+          latestP2p: _latest,
+          combinedSummaries: _lydollarSummaries,
+          bySourceSummaries: _lydollarBySource,
+          existing: existing,
+          initialKeys: initialKeys,
+        ),
+      ),
+    );
+    if (saved == null) return;
+    if (saved.id != null) {
+      await _db.updatePinnedChart(saved);
+    } else {
+      await _db.insertPinnedChart(
+        saved.copyWith(sortOrder: _pinnedCharts.length),
+      );
+    }
+    await _reloadFromDb();
+    _scheduleAutoDriveBackup();
+    if (mounted && saved.isPinned && _selectedTab != 0) {
+      setState(() => _selectedTab = 0);
+    }
+  }
+
+  Future<void> _togglePinChart(PinnedCustomChart chart, bool pinned) async {
+    if (chart.id == null) return;
+    await _db.updatePinnedChart(chart.copyWith(isPinned: pinned));
+    await _reloadFromDb();
+    _scheduleAutoDriveBackup();
+  }
+
+  Future<void> _deletePinnedChart(PinnedCustomChart chart) async {
+    if (chart.id == null) return;
+    await _db.deletePinnedChart(chart.id!);
+    await _reloadFromDb();
+    _scheduleAutoDriveBackup();
   }
 
   Future<void> _syncLydollar() async {
@@ -720,6 +781,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             strings: s,
             latestP2p: _latest,
             libyaSummaries: _lydollarSummaries,
+            bySourceSummaries: _lydollarBySource,
             pinnedKeys: _settings.pinnedCompareKeys,
             onKeysChanged: (nextKeys) {
               unawaited(
@@ -732,6 +794,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             strings: s,
             latestP2p: _latest,
             libyaSummaries: _lydollarSummaries,
+            bySourceSummaries: _lydollarBySource,
             selectedKeys: _settings.compareChartKeys,
             dataVersion: _dbDataVersion,
             walletAvgBuyPrice: walletAvgBuyOpt,
@@ -746,6 +809,115 @@ class _DashboardScreenState extends State<DashboardScreen>
               );
             },
           ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              const Icon(
+                Icons.push_pin_rounded,
+                size: 16,
+                color: AppColors.binanceGold,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  s.pinnedCustomChartsTitle,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.binanceGoldSoft,
+                  foregroundColor: AppColors.binanceGold,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  side: BorderSide(
+                    color: AppColors.binanceGold.withValues(alpha: 0.55),
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                onPressed: () => unawaited(_openCustomChartBuilder()),
+                icon: const Icon(Icons.add_chart_rounded, size: 15),
+                label: Text(
+                  s.createCustomChartBtn,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          for (final chart in _pinnedCharts.where((c) => c.isPinned)) ...[
+            const SizedBox(height: 10),
+            CustomCompareChartCard(
+              key: ValueKey('pinned_chart_${chart.id}'),
+              strings: s,
+              latestP2p: _latest,
+              libyaSummaries: _lydollarSummaries,
+              bySourceSummaries: _lydollarBySource,
+              selectedKeys: chart.seriesKeys,
+              title: chart.title,
+              customChartKey: chart.drawingChartKey,
+              initialTimeframe: chart.timeframe,
+              initialPercentMode: chart.percentMode,
+              initialOverlapOnly: chart.overlapOnly,
+              dataVersion: _dbDataVersion,
+              walletAvgBuyPrice: walletAvgBuyOpt,
+              showWalletAvgBuy: _settings.showWalletAvgBuyLine,
+              onToggleWalletAvgBuy: _toggleShowWalletAvgBuy,
+              tzOffsetSeconds: AppTimezone.activeOffsetSeconds,
+              tzLabel: AppTimezone.utcOffsetLabel(),
+              onOpenTimezonePicker: () => unawaited(_openTimezonePicker()),
+              onKeysChanged: (nextKeys) {
+                unawaited(
+                  _db
+                      .updatePinnedChart(chart.copyWith(seriesKeys: nextKeys))
+                      .then((_) {
+                    _reloadFromDb();
+                    _scheduleAutoDriveBackup();
+                  }),
+                );
+              },
+              onEditChart: () =>
+                  unawaited(_openCustomChartBuilder(existing: chart)),
+              onUnpinChart: () => unawaited(_togglePinChart(chart, false)),
+              onDeleteChart: () => unawaited(_deletePinnedChart(chart)),
+            ),
+          ],
+          if (_pinnedCharts.any((c) => !c.isPinned)) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final chart in _pinnedCharts.where((c) => !c.isPinned))
+                  ActionChip(
+                    avatar: const Icon(
+                      Icons.push_pin_outlined,
+                      size: 14,
+                      color: AppColors.binanceGold,
+                    ),
+                    label: Text(
+                      chart.title,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    onPressed: () => unawaited(_togglePinChart(chart, true)),
+                  ),
+              ],
+            ),
+          ],
           const SizedBox(height: 16),
           _ChartModeSwitcher(
             strings: s,
@@ -1066,10 +1238,14 @@ class _DashboardScreenState extends State<DashboardScreen>
                 LibyaPricesScreen(
                   strings: s,
                   summaries: _lydollarSummaries,
+                  bySourceSummaries: _lydollarBySource,
                   isSyncing: _syncingLydollar,
                   onRefresh: _syncLydollar,
                   onLoadOlder: _loadOlderLydollar,
                   latestP2pSnapshot: _latest,
+                  onCreateCustomChart: (key) => unawaited(
+                    _openCustomChartBuilder(initialKeys: [key]),
+                  ),
                 ),
                 CalculatorScreen(
                   strings: s,

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/lydollar_models.dart';
+import '../models/price_series_key.dart';
 import '../models/price_snapshot.dart';
 import '../theme/app_theme.dart';
 import 'asset_detail_chart_screen.dart';
@@ -13,18 +14,22 @@ class LibyaPricesScreen extends StatefulWidget {
     super.key,
     required this.strings,
     required this.summaries,
+    this.bySourceSummaries = const [],
     required this.isSyncing,
     required this.onRefresh,
     required this.onLoadOlder,
     this.latestP2pSnapshot,
+    this.onCreateCustomChart,
   });
 
   final AppStrings strings;
   final List<LydollarAssetSummary> summaries;
+  final List<LydollarAssetSummary> bySourceSummaries;
   final bool isSyncing;
   final Future<void> Function() onRefresh;
   final Future<int> Function() onLoadOlder;
   final PriceSnapshot? latestP2pSnapshot;
+  final ValueChanged<String>? onCreateCustomChart;
 
   @override
   State<LibyaPricesScreen> createState() => _LibyaPricesScreenState();
@@ -32,6 +37,8 @@ class LibyaPricesScreen extends StatefulWidget {
 
 class _LibyaPricesScreenState extends State<LibyaPricesScreen> {
   LydollarCategory? _filter;
+  String? _sourceFilter;
+  bool _groupBySource = false;
   bool _loadingOlder = false;
 
   Future<void> _handleLoadOlder() async {
@@ -49,12 +56,200 @@ class _LibyaPricesScreenState extends State<LibyaPricesScreen> {
     }
   }
 
+  List<String> _availableSources() {
+    final present = <String>{};
+    if (widget.latestP2pSnapshot != null) {
+      present.add(PriceSeriesKey.binanceP2pSource);
+    }
+    final srcPool = widget.bySourceSummaries.isNotEmpty
+        ? widget.bySourceSummaries
+        : widget.summaries;
+    for (final s in srcPool) {
+      if (s.latestSource.isNotEmpty) present.add(s.latestSource);
+    }
+    final ordered = <String>[];
+    for (final src in PriceSeriesKey.orderedSources) {
+      if (present.contains(src)) ordered.add(src);
+    }
+    for (final src in present) {
+      if (!ordered.contains(src)) ordered.add(src);
+    }
+    return ordered;
+  }
+
+  void _openAssetDetail(LydollarAssetSummary item, {String? sourceFilter}) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AssetDetailChartScreen(
+          strings: widget.strings,
+          summary: item,
+          sourceFilter: sourceFilter,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildP2pCardsGrid(AppStrings s, PriceSnapshot? p2p) {
+    final lyd = s.isArabic ? 'د.ل' : 'LYD';
+    final items = <(String, String, double?, Color)>[
+      ('p2p_buy', PriceSeriesKey.p2pLabel('p2p_buy', isArabic: s.isArabic), p2p?.buyBestPrice, AppColors.buyGreen),
+      ('p2p_sell', PriceSeriesKey.p2pLabel('p2p_sell', isArabic: s.isArabic), p2p?.sellBestPrice, AppColors.sellRed),
+      ('p2p_buy_avg', PriceSeriesKey.p2pLabel('p2p_buy_avg', isArabic: s.isArabic), p2p?.buyAvgPrice, AppColors.buyGreen),
+      ('p2p_sell_avg', PriceSeriesKey.p2pLabel('p2p_sell_avg', isArabic: s.isArabic), p2p?.sellAvgPrice, AppColors.sellRed),
+      ('p2p_spread', PriceSeriesKey.p2pLabel('p2p_spread', isArabic: s.isArabic), p2p?.spread, AppColors.binanceGold),
+    ];
+
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: 1.35,
+      ),
+      itemCount: items.length,
+      itemBuilder: (_, idx) {
+        final it = items[idx];
+        return InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: widget.onCreateCustomChart == null
+              ? null
+              : () => widget.onCreateCustomChart!(it.$1),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: it.$4.withValues(alpha: 0.35)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        it.$2,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                    if (widget.onCreateCustomChart != null)
+                      const Icon(
+                        Icons.add_chart_rounded,
+                        size: 15,
+                        color: AppColors.binanceGold,
+                      ),
+                  ],
+                ),
+                const Spacer(),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        it.$3 == null ? '--' : it.$3!.toStringAsFixed(2),
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w900,
+                          color: it.$4,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      lyd,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: AppColors.binanceGoldSoft,
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: const Text(
+                    'Binance P2P',
+                    style: TextStyle(
+                      fontSize: 9,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.binanceGold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildGrid(
+    AppStrings s,
+    List<LydollarAssetSummary> list, {
+    required bool passSourceFilter,
+  }) {
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: 1.00,
+      ),
+      itemCount: list.length,
+      itemBuilder: (_, idx) {
+        final item = list[idx];
+        final pinKey = passSourceFilter
+            ? PriceSeriesKey.compose(item.assetKey, item.latestSource)
+            : item.assetKey;
+        return _PriceCard(
+          strings: s,
+          summary: item,
+          onTap: () => _openAssetDetail(
+            item,
+            sourceFilter: passSourceFilter ? item.latestSource : null,
+          ),
+          onPinChart: widget.onCreateCustomChart == null
+              ? null
+              : () => widget.onCreateCustomChart!(pinKey),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = widget.strings;
+    final sources = _availableSources();
+    final bySourcePool = widget.bySourceSummaries.isNotEmpty
+        ? widget.bySourceSummaries
+        : widget.summaries;
+
+    final isP2pOnly = _sourceFilter == PriceSeriesKey.binanceP2pSource;
+    final baseList = _sourceFilter != null
+        ? bySourcePool.where((e) => e.latestSource == _sourceFilter).toList()
+        : (_groupBySource ? bySourcePool : widget.summaries);
+
     final filtered = _filter == null
-        ? widget.summaries
-        : widget.summaries.where((e) => e.category == _filter).toList();
+        ? baseList
+        : baseList.where((e) => e.category == _filter).toList();
 
     return RefreshIndicator(
       color: AppColors.binanceGold,
@@ -75,6 +270,54 @@ class _LibyaPricesScreenState extends State<LibyaPricesScreen> {
                   ),
                 ),
               ),
+              if (_sourceFilter == null)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 6),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => setState(() => _groupBySource = !_groupBySource),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _groupBySource
+                            ? AppColors.binanceGoldSoft
+                            : AppColors.surface,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: _groupBySource
+                              ? AppColors.binanceGold
+                              : AppColors.border,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.workspaces_outline,
+                            size: 13,
+                            color: _groupBySource
+                                ? AppColors.binanceGold
+                                : AppColors.textSecondary,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            s.groupBySource,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              color: _groupBySource
+                                  ? AppColors.binanceGold
+                                  : AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               if (widget.isSyncing)
                 const SizedBox(
                   width: 18,
@@ -95,40 +338,70 @@ class _LibyaPricesScreenState extends State<LibyaPricesScreen> {
           ),
           const SizedBox(height: 12),
 
-          // Category chips
+          // Source Filter Strip
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                _CatChip(
-                  label: s.catAll,
-                  selected: _filter == null,
-                  onTap: () => setState(() => _filter = null),
+                _SourceChip(
+                  label: s.allSources,
+                  color: AppColors.binanceGold,
+                  selected: _sourceFilter == null,
+                  onTap: () => setState(() => _sourceFilter = null),
                 ),
-                const SizedBox(width: 6),
-                _CatChip(
-                  label: s.catCurrencies,
-                  selected: _filter == LydollarCategory.currency,
-                  onTap: () => setState(() => _filter = LydollarCategory.currency),
-                ),
-                const SizedBox(width: 6),
-                _CatChip(
-                  label: s.catOfficial,
-                  selected: _filter == LydollarCategory.official,
-                  onTap: () => setState(() => _filter = LydollarCategory.official),
-                ),
-                const SizedBox(width: 6),
-                _CatChip(
-                  label: s.catMetals,
-                  selected: _filter == LydollarCategory.metals,
-                  onTap: () => setState(() => _filter = LydollarCategory.metals),
-                ),
+                for (final src in sources) ...[
+                  const SizedBox(width: 6),
+                  _SourceChip(
+                    label: PriceSeriesKey.sourceLabel(src, isArabic: s.isArabic),
+                    color: PriceSeriesKey.sourceColor(src),
+                    selected: _sourceFilter == src,
+                    onTap: () => setState(() => _sourceFilter = src),
+                  ),
+                ],
               ],
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
 
-          if (filtered.isEmpty)
+          // Category chips (hidden when Binance P2P source is active)
+          if (!isP2pOnly) ...[
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _CatChip(
+                    label: s.catAll,
+                    selected: _filter == null,
+                    onTap: () => setState(() => _filter = null),
+                  ),
+                  const SizedBox(width: 6),
+                  _CatChip(
+                    label: s.catCurrencies,
+                    selected: _filter == LydollarCategory.currency,
+                    onTap: () => setState(() => _filter = LydollarCategory.currency),
+                  ),
+                  const SizedBox(width: 6),
+                  _CatChip(
+                    label: s.catOfficial,
+                    selected: _filter == LydollarCategory.official,
+                    onTap: () => setState(() => _filter = LydollarCategory.official),
+                  ),
+                  const SizedBox(width: 6),
+                  _CatChip(
+                    label: s.catMetals,
+                    selected: _filter == LydollarCategory.metals,
+                    onTap: () => setState(() => _filter = LydollarCategory.metals),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ] else
+            const SizedBox(height: 4),
+
+          if (isP2pOnly)
+            _buildP2pCardsGrid(s, widget.latestP2pSnapshot)
+          else if (filtered.isEmpty)
             Container(
               padding: const EdgeInsets.symmetric(vertical: 42, horizontal: 20),
               decoration: BoxDecoration(
@@ -151,34 +424,51 @@ class _LibyaPricesScreenState extends State<LibyaPricesScreen> {
                 ],
               ),
             )
-          else
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 1.00,
-              ),
-              itemCount: filtered.length,
-              itemBuilder: (_, idx) {
-                final item = filtered[idx];
-                return _PriceCard(
-                  strings: s,
-                  summary: item,
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => AssetDetailChartScreen(
-                          strings: s,
-                          summary: item,
+          else if (_sourceFilter == null && _groupBySource)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (widget.latestP2pSnapshot != null && _filter == null) ...[
+                  _SourceSectionHeader(
+                    source: PriceSeriesKey.binanceP2pSource,
+                    count: 5,
+                    isArabic: s.isArabic,
+                  ),
+                  const SizedBox(height: 8),
+                  _buildP2pCardsGrid(s, widget.latestP2pSnapshot),
+                  const SizedBox(height: 14),
+                ],
+                for (final src in sources.where((e) => e != PriceSeriesKey.binanceP2pSource)) ...[
+                  Builder(
+                    builder: (_) {
+                      final items =
+                          filtered.where((e) => e.latestSource == src).toList();
+                      if (items.isEmpty) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _SourceSectionHeader(
+                              source: src,
+                              count: items.length,
+                              isArabic: s.isArabic,
+                            ),
+                            const SizedBox(height: 8),
+                            _buildGrid(s, items, passSourceFilter: true),
+                          ],
                         ),
-                      ),
-                    );
-                  },
-                );
-              },
+                      );
+                    },
+                  ),
+                ],
+              ],
+            )
+          else
+            _buildGrid(
+              s,
+              filtered,
+              passSourceFilter: _sourceFilter != null,
             ),
 
           const SizedBox(height: 14),
@@ -220,11 +510,13 @@ class _PriceCard extends StatelessWidget {
     required this.strings,
     required this.summary,
     required this.onTap,
+    this.onPinChart,
   });
 
   final AppStrings strings;
   final LydollarAssetSummary summary;
   final VoidCallback onTap;
+  final VoidCallback? onPinChart;
 
   @override
   Widget build(BuildContext context) {
@@ -236,6 +528,7 @@ class _PriceCard extends StatelessWidget {
     final shortTime = summary.latestLibya.length >= 16
         ? summary.latestLibya.substring(5, 16)
         : summary.latestLibya;
+    final srcColor = PriceSeriesKey.sourceColor(summary.latestSource);
 
     return InkWell(
       borderRadius: BorderRadius.circular(16),
@@ -250,15 +543,34 @@ class _PriceCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              summary.labelFor(isArabic: strings.isArabic),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textSecondary,
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    summary.labelFor(isArabic: strings.isArabic),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+                if (onPinChart != null)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: onPinChart,
+                    child: const Padding(
+                      padding: EdgeInsets.all(2),
+                      child: Icon(
+                        Icons.add_chart_rounded,
+                        size: 15,
+                        color: AppColors.binanceGold,
+                      ),
+                    ),
+                  ),
+              ],
             ),
             const SizedBox(height: 6),
             Row(
@@ -324,10 +636,10 @@ class _PriceCard extends StatelessWidget {
                       vertical: 1.5,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.surfaceElevated,
+                      color: srcColor.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(5),
                       border: Border.all(
-                        color: AppColors.border.withValues(alpha: 0.7),
+                        color: srcColor.withValues(alpha: 0.4),
                       ),
                     ),
                     child: Text(
@@ -337,10 +649,10 @@ class _PriceCard extends StatelessWidget {
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 8.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textSecondary,
+                        fontWeight: FontWeight.w800,
+                        color: srcColor,
                       ),
                     ),
                   ),
@@ -760,6 +1072,114 @@ class _CatChip extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _SourceChip extends StatelessWidget {
+  const _SourceChip({
+    required this.label,
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? color.withValues(alpha: 0.2) : AppColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? color : AppColors.border,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                color: selected ? color : AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SourceSectionHeader extends StatelessWidget {
+  const _SourceSectionHeader({
+    required this.source,
+    required this.count,
+    required this.isArabic,
+  });
+
+  final String source;
+  final int count;
+  final bool isArabic;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = PriceSeriesKey.sourceColor(source);
+    return Row(
+      children: [
+        Container(
+          width: 4,
+          height: 16,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(4),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          PriceSeriesKey.sourceLabel(source, isArabic: isArabic),
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w900,
+            color: color,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            '$count',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              color: color,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -141,8 +141,9 @@ class _WalletPortfolioChartCardState extends State<WalletPortfolioChartCard> {
     final secondaryText = widget.hideBalance
         ? '••••'
         : switch (widget.mode) {
-            PortfolioChartMode.lydValue =>
-              '≈ ${activePoint.usdtBalance.toStringAsFixed(2)} USDT',
+            PortfolioChartMode.lydValue => activePoint.lydCashBalance > 0.005
+                ? '${activePoint.usdtBalance.toStringAsFixed(2)} USDT + ${activePoint.lydCashBalance.toStringAsFixed(2)} ${s.lyd}'
+                : '≈ ${activePoint.usdtBalance.toStringAsFixed(2)} USDT',
             PortfolioChartMode.usdtBalance =>
               '≈ ${activePoint.lydValue.toStringAsFixed(2)} ${s.lyd}',
             PortfolioChartMode.pnlLyd =>

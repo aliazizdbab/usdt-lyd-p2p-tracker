@@ -9,12 +9,15 @@ class ProChartFullscreenScreen extends StatefulWidget {
     super.key,
     required this.strings,
     required this.title,
-    required this.child,
-  });
+    this.child,
+    this.builder,
+  }) : assert(child != null || builder != null);
 
   final AppStrings strings;
   final String title;
-  final Widget child;
+  final Widget? child;
+  final Widget Function(BuildContext context, VoidCallback onRotateToggle)?
+      builder;
 
   @override
   State<ProChartFullscreenScreen> createState() =>
@@ -54,9 +57,10 @@ class _ProChartFullscreenScreenState extends State<ProChartFullscreenScreen> {
       textDirection:
           widget.strings.isArabic ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
-        backgroundColor: AppColors.background,
+        backgroundColor: const Color(0xFF131722),
         appBar: AppBar(
-          toolbarHeight: _isLandscape ? 42 : 48,
+          backgroundColor: const Color(0xFF1E222D),
+          toolbarHeight: _isLandscape ? 40 : 46,
           title: Text(
             widget.title,
             maxLines: 1,
@@ -77,7 +81,11 @@ class _ProChartFullscreenScreenState extends State<ProChartFullscreenScreen> {
             ),
           ],
         ),
-        body: SafeArea(child: widget.child),
+        body: SafeArea(
+          child: widget.builder != null
+              ? widget.builder!(context, _toggleOrientation)
+              : widget.child!,
+        ),
       ),
     );
   }

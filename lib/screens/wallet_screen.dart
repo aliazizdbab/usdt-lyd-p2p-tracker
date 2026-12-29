@@ -17,6 +17,7 @@ import '../services/timezone_service.dart';
 import '../services/wallet_calculator.dart';
 import '../theme/app_theme.dart';
 import '../widgets/wallet_portfolio_chart_card.dart';
+import '../widgets/wallet_reclassify_sheet.dart';
 
 enum _PnlViewMode { totalInOut, currentHoldings }
 
@@ -136,6 +137,10 @@ class _WalletScreenState extends State<WalletScreen> {
         return s.txDeposit;
       case WalletTxType.withdraw:
         return s.txWithdraw;
+      case WalletTxType.depositLyd:
+        return s.txDepositLyd;
+      case WalletTxType.withdrawLyd:
+        return s.txWithdrawLyd;
     }
   }
 
@@ -149,6 +154,10 @@ class _WalletScreenState extends State<WalletScreen> {
         return const Color(0xFF38BDF8);
       case WalletTxType.withdraw:
         return AppColors.binanceGold;
+      case WalletTxType.depositLyd:
+        return const Color(0xFF14B8A6);
+      case WalletTxType.withdrawLyd:
+        return const Color(0xFFF59E0B);
     }
   }
 
@@ -162,15 +171,48 @@ class _WalletScreenState extends State<WalletScreen> {
         return Icons.login_rounded;
       case WalletTxType.withdraw:
         return Icons.logout_rounded;
+      case WalletTxType.depositLyd:
+        return Icons.savings_outlined;
+      case WalletTxType.withdrawLyd:
+        return Icons.payments_outlined;
     }
+  }
+
+  Future<void> _openReclassifySheet() async {
+    if (widget.transactions.isEmpty) return;
+    final s = widget.strings;
+    final updated = await showModalBottomSheet<List<WalletTransaction>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => Directionality(
+        textDirection: s.isArabic ? TextDirection.rtl : TextDirection.ltr,
+        child: WalletReclassifySheet(
+          strings: s,
+          transactions: widget.transactions,
+          liveSellPrice: widget.liveSellPrice,
+        ),
+      ),
+    );
+    if (updated == null || updated.isEmpty) return;
+    await DatabaseService.instance.bulkUpdateTransactions(updated);
+    await widget.onTransactionsChanged();
   }
 
   Future<void> _openTxSheet({
     WalletTransaction? existing,
     ParsedBinanceReceipt? receiptDraft,
     bool isDuplicateWarning = false,
+    WalletTxType? initialType,
   }) async {
     final s = widget.strings;
+    final currentCash = WalletCalculator.calculate(
+      widget.transactions,
+      widget.liveSellPrice,
+    ).currentLydCash;
     final saved = await showModalBottomSheet<WalletTransaction>(
       context: context,
       isScrollControlled: true,
@@ -185,6 +227,8 @@ class _WalletScreenState extends State<WalletScreen> {
           existing: existing,
           receiptDraft: receiptDraft,
           isDuplicateWarning: isDuplicateWarning,
+          initialType: initialType,
+          availableLydCash: currentCash,
           liveBuyPrice: widget.liveBuyPrice,
           liveSellPrice: widget.liveSellPrice,
         ),
@@ -575,6 +619,33 @@ class _WalletScreenState extends State<WalletScreen> {
                   ],
                 ),
               ),
+              if (widget.transactions.isNotEmpty) ...[
+                OutlinedButton.icon(
+                  onPressed: _openReclassifySheet,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.buyGreen,
+                    side: BorderSide(
+                      color: AppColors.buyGreen.withValues(alpha: 0.7),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 8,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  icon: const Icon(Icons.tune_rounded, size: 15),
+                  label: Text(
+                    s.reclassifyBtn,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
               OutlinedButton.icon(
                 onPressed: _generatingPdf ? null : () => _printWalletPdf(summary),
                 style: OutlinedButton.styleFrom(
@@ -740,10 +811,13 @@ class _WalletScreenState extends State<WalletScreen> {
                     ),
                     const SizedBox(width: 8),
                     _MiniMetric(
-                      label: s.marketValue,
+                      label: s.walletLydCash,
                       value: mask
                           ? '••••'
-                          : '${summary.currentMarketValueLyd.toStringAsFixed(2)} ${s.lyd}',
+                          : '${summary.currentLydCash.toStringAsFixed(2)} ${s.lyd}',
+                      valueColor: summary.currentLydCash > 0.005
+                          ? AppColors.buyGreen
+                          : null,
                     ),
                   ],
                 ),
@@ -751,7 +825,7 @@ class _WalletScreenState extends State<WalletScreen> {
                 Row(
                   children: [
                     _MiniMetric(
-                      label: isTotalMode ? s.totalIn : s.avgCost,
+                      label: isTotalMode ? s.externalCapitalIn : s.avgCost,
                       value: mask
                           ? '••••'
                           : (isTotalMode
@@ -760,7 +834,7 @@ class _WalletScreenState extends State<WalletScreen> {
                     ),
                     const SizedBox(width: 8),
                     _MiniMetric(
-                      label: isTotalMode ? s.totalOut : s.holdingCost,
+                      label: isTotalMode ? s.externalWithdrawnOut : s.holdingCost,
                       value: mask
                           ? '••••'
                           : (isTotalMode
@@ -784,10 +858,17 @@ class _WalletScreenState extends State<WalletScreen> {
                       ),
                       const SizedBox(width: 8),
                       _MiniMetric(
-                        label: s.avgCost,
+                        label: summary.dipTradingGainLyd > 0.005
+                            ? s.dipTradingGain
+                            : s.avgCost,
                         value: mask
                             ? '••••'
-                            : '${summary.avgCostLyd.toStringAsFixed(2)} ${s.lyd}',
+                            : (summary.dipTradingGainLyd > 0.005
+                                ? '+${summary.dipTradingGainLyd.toStringAsFixed(2)} ${s.lyd}'
+                                : '${summary.avgCostLyd.toStringAsFixed(2)} ${s.lyd}'),
+                        valueColor: summary.dipTradingGainLyd > 0.005
+                            ? AppColors.buyGreen
+                            : null,
                       ),
                     ],
                   ),
@@ -863,8 +944,21 @@ class _WalletScreenState extends State<WalletScreen> {
               final tx = ev.transaction;
               final color = _typeColor(tx.type);
               final shortDate = AppTimezone.formatDateTimeMin(tx.timestampUtc);
-              final hasPnl = ev.realizedPnlLyd != null;
-              final txPnl = ev.realizedPnlLyd ?? 0.0;
+              final dispPnl = ev.displayPnlLyd;
+              final dispPct = ev.displayPnlPercent;
+              final isRealizedPnl = ev.realizedPnlLyd != null;
+              final hasPnl = dispPnl != null;
+              final txPnl = dispPnl ?? 0.0;
+              final txPnlColor =
+                  txPnl >= 0 ? AppColors.buyGreen : AppColors.sellRed;
+              final txPnlSign = txPnl >= 0 ? '+' : '';
+              final pctSign = (dispPct ?? 0) >= 0 ? '+' : '';
+              final dipGain = ev.dipRebuyGainLyd;
+              final dipPct = ev.dipRebuyGainPercent;
+              final isWalletCash =
+                  (tx.type == WalletTxType.buy || tx.type == WalletTxType.sell) &&
+                      tx.fundingMode == TxFundingMode.walletCash;
+
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: InkWell(
@@ -875,9 +969,14 @@ class _WalletScreenState extends State<WalletScreen> {
                     decoration: BoxDecoration(
                       color: AppColors.surface,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.border),
+                      border: Border.all(
+                        color: isWalletCash
+                            ? AppColors.buyGreen.withValues(alpha: 0.32)
+                            : AppColors.border,
+                      ),
                     ),
                     child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Container(
                           width: 40,
@@ -893,30 +992,88 @@ class _WalletScreenState extends State<WalletScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 3,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   Text(
-                                    mask
-                                        ? '${_typeLabel(tx.type, s)} • •••• USDT'
-                                        : '${_typeLabel(tx.type, s)} • ${tx.usdtAmount.toStringAsFixed(2)} USDT',
+                                    tx.type.isLydOnly
+                                        ? (mask
+                                            ? '${_typeLabel(tx.type, s)} • •••• ${s.lyd}'
+                                            : '${_typeLabel(tx.type, s)} • ${tx.totalLyd.toStringAsFixed(2)} ${s.lyd}')
+                                        : (mask
+                                            ? '${_typeLabel(tx.type, s)} • •••• USDT'
+                                            : '${_typeLabel(tx.type, s)} • ${tx.usdtAmount.toStringAsFixed(2)} USDT'),
                                     style: const TextStyle(
                                       fontSize: 13.5,
                                       fontWeight: FontWeight.w800,
                                       color: AppColors.textPrimary,
                                     ),
                                   ),
+                                  if (isWalletCash)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 5.5,
+                                        vertical: 1.5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.buyGreen
+                                            .withValues(alpha: 0.15),
+                                        borderRadius: BorderRadius.circular(5),
+                                      ),
+                                      child: Text(
+                                        s.isArabic ? 'كاش المحفظة' : 'Wallet Cash',
+                                        style: const TextStyle(
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.buyGreen,
+                                        ),
+                                      ),
+                                    ),
                                 ],
                               ),
                               const SizedBox(height: 3),
                               Text(
-                                '$shortDate  •  ${tx.priceLyd > 0 ? '${tx.priceLyd.toStringAsFixed(2)} ${s.lyd}' : '--'}',
+                                tx.type.isLydOnly
+                                    ? shortDate
+                                    : '$shortDate  •  ${tx.priceLyd > 0 ? '${tx.priceLyd.toStringAsFixed(2)} ${s.lyd}' : '--'}',
                                 style: const TextStyle(
                                   fontSize: 11,
                                   color: AppColors.textSecondary,
                                 ),
                               ),
+                              if (dipGain != null && !mask) ...[
+                                const SizedBox(height: 4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6.5,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: (dipGain >= 0
+                                            ? AppColors.binanceGold
+                                            : AppColors.sellRed)
+                                        .withValues(alpha: 0.15),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    '${s.txDipSavedLabel}: ${dipGain >= 0 ? '+' : ''}${dipGain.toStringAsFixed(2)} ${s.lyd} (${(dipPct ?? 0) >= 0 ? '+' : ''}${(dipPct ?? 0).toStringAsFixed(2)}%)',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      color: dipGain >= 0
+                                          ? AppColors.binanceGold
+                                          : AppColors.sellRed,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
                               if (tx.note.isNotEmpty) ...[
-                                const SizedBox(height: 2),
+                                const SizedBox(height: 3),
                                 Text(
                                   tx.note,
                                   maxLines: 1,
@@ -930,6 +1087,7 @@ class _WalletScreenState extends State<WalletScreen> {
                             ],
                           ),
                         ),
+                        const SizedBox(width: 8),
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
@@ -944,19 +1102,33 @@ class _WalletScreenState extends State<WalletScreen> {
                                 fontFeatures: [FontFeature.tabularFigures()],
                               ),
                             ),
-                            if (hasPnl)
-                              Text(
-                                mask
-                                    ? '••••'
-                                    : '${txPnl >= 0 ? '+' : ''}${txPnl.toStringAsFixed(2)} ${s.lyd}',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: txPnl >= 0
-                                      ? AppColors.buyGreen
-                                      : AppColors.sellRed,
+                            if (hasPnl) ...[
+                              const SizedBox(height: 3),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: txPnlColor.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  mask
+                                      ? '••••'
+                                      : '${isRealizedPnl ? s.txRealizedLabel : s.txNowLabel}: $txPnlSign${txPnl.toStringAsFixed(2)} ${dispPct != null ? '($pctSign${dispPct.toStringAsFixed(2)}%)' : ''}',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    color: txPnlColor,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
                                 ),
                               ),
+                            ],
+                            const SizedBox(height: 2),
                             IconButton(
                               visualDensity: VisualDensity.compact,
                               padding: EdgeInsets.zero,
@@ -1536,6 +1708,8 @@ class _AddEditTxSheet extends StatefulWidget {
     this.existing,
     this.receiptDraft,
     this.isDuplicateWarning = false,
+    this.initialType,
+    this.availableLydCash = 0.0,
   });
 
   final AppStrings strings;
@@ -1544,6 +1718,8 @@ class _AddEditTxSheet extends StatefulWidget {
   final WalletTransaction? existing;
   final ParsedBinanceReceipt? receiptDraft;
   final bool isDuplicateWarning;
+  final WalletTxType? initialType;
+  final double availableLydCash;
 
   @override
   State<_AddEditTxSheet> createState() => _AddEditTxSheetState();
@@ -1553,6 +1729,7 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
   late WalletTxType _type;
   late TxEntryMode _entryMode;
   late FeeCurrency _feeCurrency;
+  late TxFundingMode _fundingMode;
   late DateTime _selectedUtc;
   late final TextEditingController _usdtCtrl;
   late final TextEditingController _lydTotalCtrl;
@@ -1560,6 +1737,14 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
   late final TextEditingController _feeCtrl;
   late final TextEditingController _noteCtrl;
   String? _error;
+
+  TxFundingMode _smartDefaultFunding(WalletTxType t) {
+    if (t == WalletTxType.sell) return TxFundingMode.walletCash;
+    if (t == WalletTxType.buy && widget.availableLydCash > 0.01) {
+      return TxFundingMode.walletCash;
+    }
+    return TxFundingMode.external;
+  }
 
   @override
   void initState() {
@@ -1569,6 +1754,7 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
     if (draft != null && ex == null) {
       _type = draft.type;
       _feeCurrency = FeeCurrency.usdt;
+      _fundingMode = _smartDefaultFunding(draft.type);
       _selectedUtc = draft.timestampUtc;
       _entryMode = TxEntryMode.byLydTotal;
       _usdtCtrl = TextEditingController(
@@ -1585,23 +1771,31 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
       );
       _noteCtrl = TextEditingController(text: draft.suggestedNote);
     } else {
-      _type = ex?.type ?? WalletTxType.buy;
-      _feeCurrency = ex?.feeCurrency ?? FeeCurrency.usdt;
+      _type = ex?.type ?? widget.initialType ?? WalletTxType.buy;
+      _feeCurrency = ex?.feeCurrency ??
+          (_type.isLydOnly ? FeeCurrency.lyd : FeeCurrency.usdt);
+      _fundingMode = ex?.fundingMode ?? _smartDefaultFunding(_type);
       _selectedUtc = ex?.timestampUtc ?? DateTime.now().toUtc();
-      _entryMode = ex == null &&
-              (_type == WalletTxType.buy || _type == WalletTxType.sell)
+      _entryMode = _type.isLydOnly
           ? TxEntryMode.byLydTotal
-          : TxEntryMode.byGrossUsdt;
+          : (ex == null &&
+                  (_type == WalletTxType.buy || _type == WalletTxType.sell)
+              ? TxEntryMode.byLydTotal
+              : TxEntryMode.byGrossUsdt);
 
       final defaultPrice = _suggestedPriceFor(_type);
       _usdtCtrl = TextEditingController(
-        text: ex != null ? ex.usdtAmount.toString() : '',
+        text: ex != null && !ex.type.isLydOnly ? ex.usdtAmount.toString() : '',
       );
       _lydTotalCtrl = TextEditingController(
-        text: ex != null && ex.totalLyd > 0 ? ex.totalLyd.toStringAsFixed(2) : '',
+        text: ex != null && ex.grossLyd > 0
+            ? (ex.type.isLydOnly
+                ? ex.priceLyd.toStringAsFixed(2)
+                : ex.totalLyd.toStringAsFixed(2))
+            : '',
       );
       _priceCtrl = TextEditingController(
-        text: ex != null
+        text: ex != null && !ex.type.isLydOnly
             ? ex.priceLyd.toString()
             : (defaultPrice > 0 ? defaultPrice.toStringAsFixed(2) : ''),
       );
@@ -1692,6 +1886,30 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
 
   void _submit() {
     final s = widget.strings;
+    if (_type.isLydOnly) {
+      final lydAmt =
+          double.tryParse(_lydTotalCtrl.text.trim().replaceAll(',', '.')) ?? 0;
+      final fee = double.tryParse(_feeCtrl.text.trim().replaceAll(',', '.')) ?? 0;
+      if (lydAmt <= 0) {
+        setState(() => _error = s.invalidAmount);
+        return;
+      }
+      final tx = WalletTransaction(
+        id: widget.existing?.id,
+        timestampUtc: _selectedUtc,
+        timestampLibya: PriceSnapshot.formatLibyaTime(_selectedUtc),
+        type: _type,
+        usdtAmount: 0.0,
+        priceLyd: lydAmt,
+        feeAmount: fee < 0 ? 0.0 : fee,
+        feeCurrency: FeeCurrency.lyd,
+        fundingMode: TxFundingMode.external,
+        note: _noteCtrl.text.trim(),
+      );
+      Navigator.pop(context, tx);
+      return;
+    }
+
     final price = double.tryParse(_priceCtrl.text.trim().replaceAll(',', '.')) ?? 0;
     final priceRequired = _type == WalletTxType.buy ||
         _type == WalletTxType.sell ||
@@ -1716,6 +1934,9 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
       priceLyd: resolved.priceLyd,
       feeAmount: resolved.feeAmount,
       feeCurrency: resolved.feeCurrency,
+      fundingMode: (_type == WalletTxType.buy || _type == WalletTxType.sell)
+          ? _fundingMode
+          : TxFundingMode.external,
       note: _noteCtrl.text.trim(),
     );
     Navigator.pop(context, tx);
@@ -1859,65 +2080,202 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                 ),
               ],
               const SizedBox(height: 12),
-              Row(
-                children: WalletTxType.values.map((t) {
-                  final selected = _type == t;
-                  final label = switch (t) {
-                    WalletTxType.buy => s.txBuy,
-                    WalletTxType.sell => s.txSell,
-                    WalletTxType.deposit => s.txDeposit,
-                    WalletTxType.withdraw => s.txWithdraw,
-                  };
-                  return Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 3),
+              for (final rowTypes in const [
+                [
+                  WalletTxType.buy,
+                  WalletTxType.sell,
+                  WalletTxType.deposit,
+                  WalletTxType.withdraw,
+                ],
+                [
+                  WalletTxType.depositLyd,
+                  WalletTxType.withdrawLyd,
+                ],
+              ]) ...[
+                Row(
+                  children: rowTypes.map((t) {
+                    final selected = _type == t;
+                    final label = switch (t) {
+                      WalletTxType.buy => s.txBuy,
+                      WalletTxType.sell => s.txSell,
+                      WalletTxType.deposit => s.txDeposit,
+                      WalletTxType.withdraw => s.txWithdraw,
+                      WalletTxType.depositLyd => s.txDepositLyd,
+                      WalletTxType.withdrawLyd => s.txWithdrawLyd,
+                    };
+                    return Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () {
+                            setState(() {
+                              _type = t;
+                              if (t.isLydOnly) {
+                                _entryMode = TxEntryMode.byLydTotal;
+                                _feeCurrency = FeeCurrency.lyd;
+                              } else if (t == WalletTxType.deposit ||
+                                  t == WalletTxType.withdraw) {
+                                _entryMode = TxEntryMode.byGrossUsdt;
+                              } else if (widget.existing == null) {
+                                _fundingMode = _smartDefaultFunding(t);
+                              }
+                              if (widget.existing == null && !t.isLydOnly) {
+                                final p = _suggestedPriceFor(t);
+                                if (p > 0) _priceCtrl.text = p.toStringAsFixed(2);
+                              }
+                              _error = null;
+                            });
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? (t.isLydOnly
+                                      ? const Color(0xFF14B8A6)
+                                      : AppColors.binanceGold)
+                                  : AppColors.surfaceElevated,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: selected
+                                    ? (t.isLydOnly
+                                        ? const Color(0xFF14B8A6)
+                                        : AppColors.binanceGold)
+                                    : AppColors.border,
+                              ),
+                            ),
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: selected
+                                    ? AppColors.background
+                                    : AppColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 6),
+              ],
+              if (showEntryModes) ...[
+                const SizedBox(height: 4),
+                Text(
+                  _type == WalletTxType.buy
+                      ? s.fundingModeBuyTitle
+                      : s.fundingModeSellTitle,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
                       child: InkWell(
                         borderRadius: BorderRadius.circular(10),
-                        onTap: () {
-                          setState(() {
-                            _type = t;
-                            if (t == WalletTxType.deposit || t == WalletTxType.withdraw) {
-                              _entryMode = TxEntryMode.byGrossUsdt;
-                            }
-                            if (widget.existing == null) {
-                              final p = _suggestedPriceFor(t);
-                              if (p > 0) _priceCtrl.text = p.toStringAsFixed(2);
-                            }
-                          });
-                        },
+                        onTap: () =>
+                            setState(() => _fundingMode = TxFundingMode.walletCash),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 9),
-                          alignment: Alignment.center,
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 8,
+                            horizontal: 6,
+                          ),
                           decoration: BoxDecoration(
-                            color: selected
-                                ? AppColors.binanceGold
+                            color: _fundingMode == TxFundingMode.walletCash
+                                ? AppColors.buyGreen.withValues(alpha: 0.16)
                                 : AppColors.surfaceElevated,
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
-                              color: selected
+                              color: _fundingMode == TxFundingMode.walletCash
+                                  ? AppColors.buyGreen
+                                  : AppColors.border,
+                            ),
+                          ),
+                          child: Column(
+                            children: [
+                              Text(
+                                _type == WalletTxType.buy
+                                    ? s.fundingWalletCashBuy
+                                    : s.fundingWalletCashSell,
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: _fundingMode == TxFundingMode.walletCash
+                                      ? AppColors.buyGreen
+                                      : AppColors.textSecondary,
+                                ),
+                              ),
+                              if (_type == WalletTxType.buy &&
+                                  widget.availableLydCash > 0.01)
+                                Text(
+                                  '(${widget.availableLydCash.toStringAsFixed(2)} ${s.lyd})',
+                                  style: const TextStyle(
+                                    fontSize: 9.5,
+                                    color: AppColors.buyGreen,
+                                    fontFeatures: [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () =>
+                            setState(() => _fundingMode = TxFundingMode.external),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 8,
+                            horizontal: 6,
+                          ),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: _fundingMode == TxFundingMode.external
+                                ? AppColors.binanceGoldSoft
+                                : AppColors.surfaceElevated,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: _fundingMode == TxFundingMode.external
                                   ? AppColors.binanceGold
                                   : AppColors.border,
                             ),
                           ),
                           child: Text(
-                            label,
+                            _type == WalletTxType.buy
+                                ? s.fundingExternalBuy
+                                : s.fundingExternalSell,
+                            textAlign: TextAlign.center,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 10.5,
                               fontWeight: FontWeight.w800,
-                              color: selected
-                                  ? AppColors.background
-                                  : AppColors.textPrimary,
+                              color: _fundingMode == TxFundingMode.external
+                                  ? AppColors.binanceGold
+                                  : AppColors.textSecondary,
                             ),
                           ),
                         ),
                       ),
                     ),
-                  );
-                }).toList(),
-              ),
-              if (showEntryModes) ...[
+                  ],
+                ),
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -1969,13 +2327,15 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                 ),
               ],
               const SizedBox(height: 12),
-              if (_entryMode == TxEntryMode.byLydTotal)
+              if (_type.isLydOnly || _entryMode == TxEntryMode.byLydTotal)
                 TextField(
                   controller: _lydTotalCtrl,
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
                   decoration: InputDecoration(
-                    labelText: s.txLydTotalLabel,
+                    labelText: _type.isLydOnly
+                        ? s.lydCashAmountLabel
+                        : s.txLydTotalLabel,
                     prefixIcon: const Icon(Icons.payments_outlined),
                     suffixText: s.lyd,
                     filled: true,
@@ -2003,34 +2363,37 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                     ),
                   ),
                 ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _priceCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(
-                  labelText: s.unitPriceLyd,
-                  prefixIcon: const Icon(Icons.price_change_outlined),
-                  suffixIcon: suggested > 0
-                      ? TextButton(
-                          onPressed: () {
-                            _priceCtrl.text = suggested.toStringAsFixed(2);
-                          },
-                          child: Text(
-                            suggested.toStringAsFixed(2),
-                            style: const TextStyle(
-                              color: AppColors.binanceGold,
-                              fontWeight: FontWeight.w800,
+              if (!_type.isLydOnly) ...[
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _priceCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: s.unitPriceLyd,
+                    prefixIcon: const Icon(Icons.price_change_outlined),
+                    suffixIcon: suggested > 0
+                        ? TextButton(
+                            onPressed: () {
+                              _priceCtrl.text = suggested.toStringAsFixed(2);
+                            },
+                            child: Text(
+                              suggested.toStringAsFixed(2),
+                              style: const TextStyle(
+                                color: AppColors.binanceGold,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                          ),
-                        )
-                      : null,
-                  filled: true,
-                  fillColor: AppColors.surfaceElevated,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: AppColors.surfaceElevated,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                 ),
-              ),
+              ],
               const SizedBox(height: 10),
               Row(
                 children: [
@@ -2049,16 +2412,18 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  SegmentedButton<FeeCurrency>(
-                    segments: const [
-                      ButtonSegment(value: FeeCurrency.usdt, label: Text('USDT')),
-                      ButtonSegment(value: FeeCurrency.lyd, label: Text('LYD')),
-                    ],
-                    selected: {_feeCurrency},
-                    onSelectionChanged: (v) =>
-                        setState(() => _feeCurrency = v.first),
-                  ),
+                  if (!_type.isLydOnly) ...[
+                    const SizedBox(width: 8),
+                    SegmentedButton<FeeCurrency>(
+                      segments: const [
+                        ButtonSegment(value: FeeCurrency.usdt, label: Text('USDT')),
+                        ButtonSegment(value: FeeCurrency.lyd, label: Text('LYD')),
+                      ],
+                      selected: {_feeCurrency},
+                      onSelectionChanged: (v) =>
+                          setState(() => _feeCurrency = v.first),
+                    ),
+                  ],
                 ],
               ),
               const SizedBox(height: 10),
@@ -2154,53 +2519,55 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 4),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          s.txGrossBeforeFeeLabel,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.textSecondary,
+                    if (!_type.isLydOnly) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            s.txGrossBeforeFeeLabel,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textSecondary,
+                            ),
                           ),
-                        ),
-                        Text(
-                          '${resolved.grossUsdt.toStringAsFixed(4)} USDT',
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textSecondary,
-                            fontFeatures: [FontFeature.tabularFigures()],
+                          Text(
+                            '${resolved.grossUsdt.toStringAsFixed(4)} USDT',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textSecondary,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          isInflow ? s.txNetAddedLabel : s.txNetDeductedLabel,
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary,
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            isInflow ? s.txNetAddedLabel : s.txNetDeductedLabel,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                            ),
                           ),
-                        ),
-                        Text(
-                          '${resolved.netWalletUsdtDelta >= 0 ? '+' : ''}${resolved.netWalletUsdtDelta.toStringAsFixed(4)} USDT',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w900,
-                            color: isInflow
-                                ? AppColors.buyGreen
-                                : AppColors.sellRed,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                          Text(
+                            '${resolved.netWalletUsdtDelta >= 0 ? '+' : ''}${resolved.netWalletUsdtDelta.toStringAsFixed(4)} USDT',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w900,
+                              color: isInflow
+                                  ? AppColors.buyGreen
+                                  : AppColors.sellRed,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),

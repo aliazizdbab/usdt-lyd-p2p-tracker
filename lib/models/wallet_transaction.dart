@@ -1,8 +1,30 @@
+import 'dart:math' as math;
+
 import 'price_snapshot.dart';
 
-enum WalletTxType { buy, sell, deposit, withdraw }
+enum WalletTxType {
+  buy,
+  sell,
+  deposit,
+  withdraw,
+  depositLyd,
+  withdrawLyd;
+
+  bool get isLydOnly =>
+      this == WalletTxType.depositLyd || this == WalletTxType.withdrawLyd;
+
+  bool get isUsdtInflow =>
+      this == WalletTxType.buy || this == WalletTxType.deposit;
+
+  bool get isUsdtOutflow =>
+      this == WalletTxType.sell || this == WalletTxType.withdraw;
+}
 
 enum FeeCurrency { usdt, lyd }
+
+/// Tracks whether a buy/sell settles against external capital (bank/pocket)
+/// or against the internal Wallet LYD Cash pool for dip-trading cycles.
+enum TxFundingMode { external, walletCash }
 
 class WalletTransaction {
   const WalletTransaction({
@@ -14,6 +36,7 @@ class WalletTransaction {
     required this.priceLyd,
     this.feeAmount = 0.0,
     this.feeCurrency = FeeCurrency.usdt,
+    this.fundingMode = TxFundingMode.external,
     this.note = '',
   });
 
@@ -25,14 +48,23 @@ class WalletTransaction {
   final double priceLyd;
   final double feeAmount;
   final FeeCurrency feeCurrency;
+  final TxFundingMode fundingMode;
   final String note;
 
   /// Gross notional value in LYD before fees.
-  double get grossLyd => usdtAmount * priceLyd;
+  /// For pure LYD cash movements (`depositLyd` / `withdrawLyd`), [priceLyd]
+  /// stores the LYD cash amount directly while [usdtAmount] is 0.
+  double get grossLyd => type.isLydOnly ? math.max(0.0, priceLyd) : usdtAmount * priceLyd;
 
   /// Effective LYD cash movement including LYD fees (if any).
   double get totalLyd {
-    final lydFee = feeCurrency == FeeCurrency.lyd ? feeAmount : 0.0;
+    final lydFee = feeCurrency == FeeCurrency.lyd ? math.max(0.0, feeAmount) : 0.0;
+    if (type == WalletTxType.depositLyd) {
+      return grossLyd;
+    }
+    if (type == WalletTxType.withdrawLyd) {
+      return math.max(0.0, grossLyd - lydFee);
+    }
     if (type == WalletTxType.buy || type == WalletTxType.deposit) {
       return grossLyd + lydFee;
     }
@@ -49,6 +81,7 @@ class WalletTransaction {
     double? priceLyd,
     double? feeAmount,
     FeeCurrency? feeCurrency,
+    TxFundingMode? fundingMode,
     String? note,
   }) =>
       WalletTransaction(
@@ -60,6 +93,7 @@ class WalletTransaction {
         priceLyd: priceLyd ?? this.priceLyd,
         feeAmount: feeAmount ?? this.feeAmount,
         feeCurrency: feeCurrency ?? this.feeCurrency,
+        fundingMode: fundingMode ?? this.fundingMode,
         note: note ?? this.note,
       );
 
@@ -72,6 +106,7 @@ class WalletTransaction {
         'price_lyd': priceLyd,
         'fee_amount': feeAmount,
         'fee_currency': feeCurrency.name,
+        'funding_mode': fundingMode.name,
         'note': note,
       };
 
@@ -83,6 +118,7 @@ class WalletTransaction {
         'price_lyd': priceLyd,
         'fee_amount': feeAmount,
         'fee_currency': feeCurrency.name,
+        'funding_mode': fundingMode.name,
         'note': note,
       };
 
@@ -93,6 +129,7 @@ class WalletTransaction {
         DateTime.tryParse(rawUtc)?.toUtc() ?? DateTime.now().toUtc();
     final rawType = (map['tx_type'] as String?) ?? 'buy';
     final rawFeeCur = (map['fee_currency'] as String?) ?? 'usdt';
+    final rawFunding = (map['funding_mode'] as String?) ?? 'external';
 
     return WalletTransaction(
       id: map['id'] as int?,
@@ -109,6 +146,10 @@ class WalletTransaction {
       feeCurrency: FeeCurrency.values.firstWhere(
         (e) => e.name == rawFeeCur,
         orElse: () => FeeCurrency.usdt,
+      ),
+      fundingMode: TxFundingMode.values.firstWhere(
+        (e) => e.name == rawFunding,
+        orElse: () => TxFundingMode.external,
       ),
       note: (map['note'] as String?) ?? '',
     );

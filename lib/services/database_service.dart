@@ -5,6 +5,8 @@ import '../models/alert_rule.dart';
 import '../models/app_settings.dart';
 import '../models/chart_drawing.dart';
 import '../models/lydollar_models.dart';
+import '../models/pinned_custom_chart.dart';
+import '../models/price_series_key.dart';
 import '../models/price_snapshot.dart';
 import '../models/saved_plan.dart';
 import '../models/wallet_transaction.dart';
@@ -22,6 +24,7 @@ class DatabaseService {
   static const String _lydollarRatesTable = 'lydollar_rates';
   static const String _lydollarNewsTable = 'lydollar_news';
   static const String _chartDrawingsTable = 'chart_drawings';
+  static const String _pinnedChartsTable = 'pinned_charts';
 
   Database? _db;
 
@@ -34,7 +37,7 @@ class DatabaseService {
 
     _db = await openDatabase(
       fullPath,
-      version: 8,
+      version: 9,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE $_tableName (
@@ -59,6 +62,7 @@ class DatabaseService {
         await _createSavedPlansTable(db);
         await _createLydollarTables(db);
         await _createChartDrawingsTable(db);
+        await _createPinnedChartsTable(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -94,6 +98,19 @@ class DatabaseService {
         }
         if (oldVersion < 8) {
           await _createChartDrawingsTable(db);
+        }
+        if (oldVersion < 9) {
+          try {
+            await db.execute(
+              "ALTER TABLE $_walletTable ADD COLUMN funding_mode TEXT NOT NULL DEFAULT 'external'",
+            );
+          } catch (_) {}
+          await _createPinnedChartsTable(db);
+          try {
+            await db.execute(
+              'CREATE INDEX IF NOT EXISTS idx_lydollar_source_asset_ts ON $_lydollarRatesTable(source, asset_key, timestamp_utc)',
+            );
+          } catch (_) {}
         }
       },
     );
@@ -172,6 +189,7 @@ class DatabaseService {
         price_lyd REAL NOT NULL,
         fee_amount REAL NOT NULL DEFAULT 0,
         fee_currency TEXT NOT NULL DEFAULT 'usdt',
+        funding_mode TEXT NOT NULL DEFAULT 'external',
         note TEXT NOT NULL DEFAULT ''
       )
     ''');
@@ -251,6 +269,9 @@ class DatabaseService {
     ''');
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_lydollar_asset_ts ON $_lydollarRatesTable(asset_key, timestamp_utc)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_lydollar_source_asset_ts ON $_lydollarRatesTable(source, asset_key, timestamp_utc)',
     );
     await db.execute('''
       CREATE TABLE IF NOT EXISTS $_lydollarNewsTable (
@@ -682,10 +703,16 @@ class DatabaseService {
 
   Future<List<LydollarRatePoint>> getLydollarHistory(
     String assetKey, {
+    String? source,
     TimeframeFilter timeframe = TimeframeFilter.all,
     int? maxPoints = 600,
   }) async {
     final db = await database;
+    final parsed = PriceSeriesKey.parse(assetKey);
+    final resolvedAsset = parsed.assetKey;
+    final resolvedSource =
+        (source != null && source.isNotEmpty) ? source : parsed.source;
+
     final now = DateTime.now().toUtc();
     DateTime? cutoff;
     switch (timeframe) {
@@ -701,15 +728,20 @@ class DatabaseService {
         cutoff = null;
     }
 
-    final where = cutoff != null
-        ? 'asset_key = ? AND timestamp_utc >= ?'
-        : 'asset_key = ?';
-    final whereArgs =
-        cutoff != null ? [assetKey, cutoff.toIso8601String()] : [assetKey];
+    final clauses = <String>['asset_key = ?'];
+    final whereArgs = <Object?>[resolvedAsset];
+    if (resolvedSource != null && resolvedSource.isNotEmpty) {
+      clauses.add('source = ?');
+      whereArgs.add(resolvedSource);
+    }
+    if (cutoff != null) {
+      clauses.add('timestamp_utc >= ?');
+      whereArgs.add(cutoff.toIso8601String());
+    }
 
     final rows = await db.query(
       _lydollarRatesTable,
-      where: where,
+      where: clauses.join(' AND '),
       whereArgs: whereArgs,
       orderBy: 'timestamp_utc ASC, msg_id ASC',
     );
@@ -724,6 +756,60 @@ class DatabaseService {
       return out;
     }
     return all;
+  }
+
+  LydollarAssetSummary _buildSummaryFromPoints(
+    String assetKey,
+    List<LydollarRatePoint> list,
+  ) {
+    final latest = list.last;
+    double? prev;
+    for (var i = list.length - 2; i >= 0; i--) {
+      if (list[i].price != latest.price) {
+        prev = list[i].price;
+        break;
+      }
+    }
+    prev ??= list.length >= 2 ? list[list.length - 2].price : null;
+
+    final cutoff24 = latest.timestampUtc.subtract(const Duration(hours: 24));
+    final cutoff7d = latest.timestampUtc.subtract(const Duration(days: 7));
+    double? base24;
+    double? base7d;
+    for (final pt in list) {
+      if (base24 == null && !pt.timestampUtc.isBefore(cutoff24)) {
+        base24 = pt.price;
+      }
+      if (base7d == null && !pt.timestampUtc.isBefore(cutoff7d)) {
+        base7d = pt.price;
+      }
+    }
+    final chg24 = (base24 != null && base24 > 0 && base24 != latest.price)
+        ? ((latest.price - base24) / base24) * 100.0
+        : (base24 != null && base24 > 0 ? 0.0 : null);
+    final chg7d = (base7d != null && base7d > 0)
+        ? ((latest.price - base7d) / base7d) * 100.0
+        : null;
+
+    final sparkStart = list.length > 14 ? list.length - 14 : 0;
+    final sparkline = list.sublist(sparkStart).map((e) => e.price).toList();
+
+    return LydollarAssetSummary(
+      assetKey: assetKey,
+      labelAr: latest.labelAr,
+      labelEn: latest.labelEn,
+      category: latest.category,
+      unit: latest.unit,
+      latestPrice: latest.price,
+      previousPrice: prev,
+      latestUtc: latest.timestampUtc,
+      latestLibya: latest.timestampLibya,
+      pointCount: list.length,
+      sparkline: sparkline,
+      change24hPercent: chg24,
+      change7dPercent: chg7d,
+      latestSource: latest.source,
+    );
   }
 
   Future<List<LydollarAssetSummary>> getAllLydollarAssetSummaries() async {
@@ -743,56 +829,7 @@ class DatabaseService {
     final summaries = <LydollarAssetSummary>[];
     grouped.forEach((key, list) {
       if (list.isEmpty) return;
-      final latest = list.last;
-      double? prev;
-      for (var i = list.length - 2; i >= 0; i--) {
-        if (list[i].price != latest.price) {
-          prev = list[i].price;
-          break;
-        }
-      }
-      prev ??= list.length >= 2 ? list[list.length - 2].price : null;
-
-      final cutoff24 = latest.timestampUtc.subtract(const Duration(hours: 24));
-      final cutoff7d = latest.timestampUtc.subtract(const Duration(days: 7));
-      double? base24;
-      double? base7d;
-      for (final pt in list) {
-        if (base24 == null && !pt.timestampUtc.isBefore(cutoff24)) {
-          base24 = pt.price;
-        }
-        if (base7d == null && !pt.timestampUtc.isBefore(cutoff7d)) {
-          base7d = pt.price;
-        }
-      }
-      final chg24 = (base24 != null && base24 > 0 && base24 != latest.price)
-          ? ((latest.price - base24) / base24) * 100.0
-          : (base24 != null && base24 > 0 ? 0.0 : null);
-      final chg7d = (base7d != null && base7d > 0)
-          ? ((latest.price - base7d) / base7d) * 100.0
-          : null;
-
-      final sparkStart = list.length > 14 ? list.length - 14 : 0;
-      final sparkline = list.sublist(sparkStart).map((e) => e.price).toList();
-
-      summaries.add(
-        LydollarAssetSummary(
-          assetKey: key,
-          labelAr: latest.labelAr,
-          labelEn: latest.labelEn,
-          category: latest.category,
-          unit: latest.unit,
-          latestPrice: latest.price,
-          previousPrice: prev,
-          latestUtc: latest.timestampUtc,
-          latestLibya: latest.timestampLibya,
-          pointCount: list.length,
-          sparkline: sparkline,
-          change24hPercent: chg24,
-          change7dPercent: chg7d,
-          latestSource: latest.source,
-        ),
-      );
+      summaries.add(_buildSummaryFromPoints(key, list));
     });
 
     summaries.sort((a, b) {
@@ -803,6 +840,133 @@ class DatabaseService {
     });
 
     return summaries;
+  }
+
+  /// Returns one summary per `(asset_key, source)` pair so every source's exact
+  /// rates and sparklines can be inspected or charted independently.
+  Future<List<LydollarAssetSummary>> getLydollarAssetSummariesBySource({
+    String? sourceFilter,
+  }) async {
+    final db = await database;
+    final rows = await db.query(
+      _lydollarRatesTable,
+      where: (sourceFilter != null && sourceFilter.isNotEmpty)
+          ? 'source = ?'
+          : null,
+      whereArgs: (sourceFilter != null && sourceFilter.isNotEmpty)
+          ? [sourceFilter]
+          : null,
+      orderBy: 'timestamp_utc ASC, msg_id ASC',
+    );
+    if (rows.isEmpty) return const [];
+
+    final grouped = <String, List<LydollarRatePoint>>{};
+    for (final r in rows) {
+      final pt = LydollarRatePoint.fromMap(r);
+      final compKey = '${pt.assetKey}@${pt.source}';
+      grouped.putIfAbsent(compKey, () => []).add(pt);
+    }
+
+    final summaries = <LydollarAssetSummary>[];
+    grouped.forEach((_, list) {
+      if (list.isEmpty) return;
+      summaries.add(_buildSummaryFromPoints(list.last.assetKey, list));
+    });
+
+    summaries.sort((a, b) {
+      final ra = LydollarCanonicalOrder.rankOf(a.assetKey);
+      final rb = LydollarCanonicalOrder.rankOf(b.assetKey);
+      if (ra != rb) return ra.compareTo(rb);
+      final sa = PriceSeriesKey.sourceRank(a.latestSource);
+      final sb = PriceSeriesKey.sourceRank(b.latestSource);
+      if (sa != sb) return sa.compareTo(sb);
+      return a.labelAr.compareTo(b.labelAr);
+    });
+
+    return summaries;
+  }
+
+  // ==================== PINNED CUSTOM CHARTS ====================
+
+  Future<void> _createPinnedChartsTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $_pinnedChartsTable (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        series_keys_json TEXT NOT NULL,
+        timeframe TEXT NOT NULL DEFAULT 'd7',
+        percent_mode INTEGER NOT NULL DEFAULT 0,
+        overlap_only INTEGER NOT NULL DEFAULT 1,
+        is_pinned INTEGER NOT NULL DEFAULT 1,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_utc TEXT NOT NULL
+      )
+    ''');
+  }
+
+  Future<List<PinnedCustomChart>> getPinnedCharts({bool pinnedOnly = false}) async {
+    final db = await database;
+    final rows = await db.query(
+      _pinnedChartsTable,
+      where: pinnedOnly ? 'is_pinned = 1' : null,
+      orderBy: 'sort_order ASC, id ASC',
+    );
+    return rows.map(PinnedCustomChart.fromMap).toList();
+  }
+
+  Future<int> insertPinnedChart(PinnedCustomChart chart) async {
+    final db = await database;
+    final map = chart.toMap()..remove('id');
+    return db.insert(_pinnedChartsTable, map);
+  }
+
+  Future<int> updatePinnedChart(PinnedCustomChart chart) async {
+    if (chart.id == null) return 0;
+    final db = await database;
+    final map = chart.toMap()..remove('id');
+    return db.update(
+      _pinnedChartsTable,
+      map,
+      where: 'id = ?',
+      whereArgs: [chart.id],
+    );
+  }
+
+  Future<int> deletePinnedChart(int id) async {
+    final db = await database;
+    await clearChartDrawings('pinned_chart_$id');
+    return db.delete(_pinnedChartsTable, where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> replaceAllPinnedCharts(List<PinnedCustomChart> charts) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete(_pinnedChartsTable);
+      final batch = txn.batch();
+      for (final c in charts) {
+        batch.insert(_pinnedChartsTable, c.toMap()..remove('id'));
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  Future<void> bulkUpdateTransactions(List<WalletTransaction> txs) async {
+    if (txs.isEmpty) return;
+    final db = await database;
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      for (final tx in txs) {
+        if (tx.id == null) continue;
+        final map = tx.toMap()..remove('id');
+        batch.update(
+          _walletTable,
+          map,
+          where: 'id = ?',
+          whereArgs: [tx.id],
+        );
+      }
+      await batch.commit(noResult: true);
+    });
   }
 
   Future<int?> getOldestLydollarMsgId() async {

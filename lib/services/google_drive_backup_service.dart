@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/alert_rule.dart';
 import '../models/app_settings.dart';
 import '../models/chart_drawing.dart';
+import '../models/pinned_custom_chart.dart';
 import '../models/price_snapshot.dart';
 import '../models/saved_plan.dart';
 import '../models/wallet_transaction.dart';
@@ -125,16 +126,18 @@ class GoogleDriveBackupService {
     final alertRules = await db.getAlertRules();
     final savedPlans = await db.getSavedPlans();
     final drawings = await db.getAllChartDrawings();
+    final pinnedCharts = await db.getPinnedCharts();
 
     final payload = {
       'type': backupType,
-      'version': 5,
+      'version': 6,
       'updated_utc': DateTime.now().toUtc().toIso8601String(),
       'settings': settings.toBackupJson(),
       'wallet_transactions': transactions.map((t) => t.toJson()).toList(),
       'alert_rules': alertRules.map((r) => r.toJson()).toList(),
       'saved_plans': savedPlans.map((p) => p.toJson()).toList(),
       'chart_drawings': drawings.map((d) => d.toJson()).toList(),
+      'pinned_charts': pinnedCharts.map((c) => c.toJson()).toList(),
       'price_snapshots': snapshots.map((s) => s.toMap()..remove('id')).toList(),
     };
     return jsonEncode(payload);
@@ -342,6 +345,14 @@ class GoogleDriveBackupService {
           .map(ChartDrawing.fromMap)
           .toList();
       await db.replaceAllChartDrawings(drawings);
+    }
+
+    if (decoded['pinned_charts'] is List) {
+      final charts = (decoded['pinned_charts'] as List<dynamic>)
+          .whereType<Map<String, dynamic>>()
+          .map(PinnedCustomChart.fromMap)
+          .toList();
+      await db.replaceAllPinnedCharts(charts);
     }
 
     final snapList = decoded['price_snapshots'] ?? decoded['snapshots'];

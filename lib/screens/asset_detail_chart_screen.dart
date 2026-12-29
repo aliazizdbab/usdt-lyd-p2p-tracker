@@ -13,6 +13,7 @@ import '../l10n/app_strings.dart';
 import '../models/app_settings.dart';
 import '../models/chart_drawing.dart';
 import '../models/lydollar_models.dart';
+import '../models/price_series_key.dart';
 import '../models/price_snapshot.dart';
 import '../models/wallet_transaction.dart';
 import '../services/chart_series_processor.dart';
@@ -23,6 +24,8 @@ import '../theme/app_theme.dart';
 import '../widgets/pro_chart_toolbar.dart';
 import '../widgets/pro_tradingview_html.dart';
 import '../widgets/timezone_picker_sheet.dart';
+import '../widgets/tradingview_chart_card.dart';
+import '../widgets/tv_studio_left_rail.dart';
 import 'pro_chart_fullscreen_screen.dart';
 
 class AssetDetailChartScreen extends StatefulWidget {
@@ -30,10 +33,24 @@ class AssetDetailChartScreen extends StatefulWidget {
     super.key,
     required this.strings,
     required this.summary,
+    this.sourceFilter,
+    this.isFullscreen = false,
+    this.onRotateToggle,
+    this.initialTimeframe = TimeframeFilter.all,
+    this.initialCompareP2P = false,
+    this.initialStyle = TvStyleMode.candles,
+    this.initialInterval = TvCandleInterval.h1,
   });
 
   final AppStrings strings;
   final LydollarAssetSummary summary;
+  final String? sourceFilter;
+  final bool isFullscreen;
+  final VoidCallback? onRotateToggle;
+  final TimeframeFilter initialTimeframe;
+  final bool initialCompareP2P;
+  final TvStyleMode initialStyle;
+  final TvCandleInterval initialInterval;
 
   @override
   State<AssetDetailChartScreen> createState() => _AssetDetailChartScreenState();
@@ -45,9 +62,12 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
   final DatabaseService _db = DatabaseService.instance;
   late final WebViewController _tvController;
 
-  TimeframeFilter _timeframe = TimeframeFilter.all;
-  bool _useTradingView = false;
-  bool _compareP2P = false;
+  late TimeframeFilter _timeframe;
+  late bool _compareP2P;
+  late TvStyleMode _styleMode;
+  late TvCandleInterval _interval;
+
+  bool _useTradingView = true;
   bool _tvPageReady = false;
   bool _tvLoading = true;
   bool _loading = true;
@@ -62,18 +82,34 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
   List<LydollarRatePoint> _history = const [];
   List<PriceSnapshot> _p2pHistory = const [];
 
-  String get _chartKey => 'asset_${widget.summary.assetKey}';
+  String get _chartKey => widget.sourceFilter != null && widget.sourceFilter!.isNotEmpty
+      ? 'asset_${widget.summary.assetKey}_${widget.sourceFilter}'
+      : 'asset_${widget.summary.assetKey}';
 
   bool get _canCompareP2P =>
       widget.summary.unit == 'LYD' &&
       widget.summary.category != LydollarCategory.metals;
 
+  String get _fullTitle {
+    final base = widget.summary.labelFor(isArabic: widget.strings.isArabic);
+    final src = widget.sourceFilter;
+    if (src != null && src.isNotEmpty) {
+      return '$base • ${PriceSeriesKey.sourceLabel(src, isArabic: widget.strings.isArabic)}';
+    }
+    return base;
+  }
+
   @override
   void initState() {
     super.initState();
+    _timeframe = widget.initialTimeframe;
+    _compareP2P = widget.initialCompareP2P;
+    _styleMode = widget.initialStyle;
+    _interval = widget.initialInterval;
+
     _tvController = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(const Color(0xFF0E131D))
+      ..setBackgroundColor(const Color(0xFF131722))
       ..addJavaScriptChannel(
         'ChartBridge',
         onMessageReceived: (msg) => unawaited(_handleBridgeMessage(msg.message)),
@@ -88,8 +124,15 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
           },
         ),
       );
-    _loadData();
-    unawaited(_loadDrawings());
+    unawaited(_initAll());
+  }
+
+  Future<void> _initAll() async {
+    await Future.wait([
+      _ensureTvHtml(),
+      _loadData(),
+      _loadDrawings(),
+    ]);
   }
 
   Future<void> _ensureTvHtml() async {
@@ -207,21 +250,19 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
     } catch (_) {}
   }
 
-  Future<void> _loadData() async {
+  Future<void> _loadData({bool autoFit = false}) async {
     final results = await Future.wait([
       _db.getLydollarHistory(
         widget.summary.assetKey,
+        source: widget.sourceFilter,
         timeframe: _timeframe,
-        maxPoints: 600,
+        maxPoints: 800,
       ),
       if (_canCompareP2P)
-        _db.getSnapshots(timeframe: _timeframe, maxPoints: 600)
+        _db.getSnapshots(timeframe: _timeframe, maxPoints: 800)
       else
         Future.value(const <PriceSnapshot>[]),
-      if (_canCompareP2P)
-        AppSettings.load()
-      else
-        Future.value(const AppSettings(showWalletAvgBuyLine: false)),
+      AppSettings.load(),
       if (_canCompareP2P)
         _db.getTransactions()
       else
@@ -243,10 +284,13 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
       _history = results[0] as List<LydollarRatePoint>;
       _p2pHistory = p2pRows;
       _showWalletAvgBuy = loadedSettings.showWalletAvgBuyLine;
+      if (_loading && !widget.isFullscreen) {
+        _useTradingView = loadedSettings.chartViewMode == ChartViewMode.tradingView;
+      }
       _walletAvgBuyPrice = avgBuy > 0 ? avgBuy : null;
       _loading = false;
     });
-    _pushToTradingView();
+    _pushToTradingView(autoFit: autoFit);
   }
 
   void _toggleWalletAvgBuy() {
@@ -260,8 +304,91 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
     unawaited(_pushToTradingView(autoFit: false));
   }
 
+  List<Map<String, dynamic>> _buildSingleAssetOhlc() {
+    if (_history.isEmpty) return const [];
+    final clean = ChartSeriesProcessor.cleanSeries(
+      [
+        for (final pt in _history)
+          TimedValue(
+            timeSec: pt.timestampUtc.millisecondsSinceEpoch ~/ 1000,
+            value: pt.price,
+          ),
+      ],
+      filterOutliers: true,
+    );
+    if (clean.isEmpty) return const [];
+
+    final bucketSec = _interval.bucketSec;
+    final buckets = <int, List<double>>{};
+    for (final p in clean) {
+      final b = (p.timeSec ~/ bucketSec) * bucketSec;
+      buckets.putIfAbsent(b, () => []).add(p.value);
+    }
+    final keys = buckets.keys.toList()..sort();
+    return keys.map((t) {
+      final vals = buckets[t]!;
+      final o = vals.first;
+      final h = vals.reduce(math.max);
+      final l = vals.reduce(math.min);
+      final c = vals.last;
+      return {
+        't': t,
+        'bo': o,
+        'bh': h,
+        'bl': l,
+        'bc': c,
+        'so': o,
+        'sh': h,
+        'sl': l,
+        'sc': c,
+      };
+    }).toList();
+  }
+
   Future<void> _pushToTradingView({bool autoFit = false}) async {
     if (!_useTradingView || !_tvPageReady) return;
+
+    final singleAssetMode = !_compareP2P || !_canCompareP2P || _p2pHistory.isEmpty;
+
+    if (singleAssetMode) {
+      final pts = _buildSingleAssetOhlc();
+      final payload = {
+        'mode': 'p2p',
+        'side': 'buy',
+        'style': _styleMode.name,
+        'showSpread': false,
+        'title': _fullTitle,
+        'unit': widget.summary.unit,
+        'intervalLabel': _interval.label,
+        'isRtl': widget.strings.isArabic,
+        'isFullscreen': widget.isFullscreen,
+        'tzOffsetSec': AppTimezone.activeOffsetSeconds,
+        'tzLabel': AppTimezone.utcOffsetLabel(),
+        'autoFit': autoFit,
+        'indicators': _indicators.toJsMap(),
+        'labels': {
+          'buy': widget.summary.labelFor(isArabic: widget.strings.isArabic),
+          'sell': widget.summary.labelFor(isArabic: widget.strings.isArabic),
+          'vsLive': widget.strings.vsCurrentLabel,
+        },
+        if (_canCompareP2P &&
+            _showWalletAvgBuy &&
+            _walletAvgBuyPrice != null &&
+            _walletAvgBuyPrice! > 0)
+          'walletAvgBuy': {
+            'price': _walletAvgBuyPrice,
+            'label': widget.strings.walletAvgBuyShort,
+          },
+        'points': pts,
+      };
+      try {
+        await _tvController.runJavaScript(
+          'window.setProChartData(${jsonEncode(payload)});',
+        );
+      } catch (_) {}
+      return;
+    }
+
     final rawByKey = <String, List<TimedValue>>{
       widget.summary.assetKey: _history
           .map(
@@ -271,17 +398,15 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
             ),
           )
           .toList(),
-    };
-    if (_compareP2P && _canCompareP2P && _p2pHistory.isNotEmpty) {
-      rawByKey['p2p_buy'] = _p2pHistory
+      'p2p_buy': _p2pHistory
           .map(
             (e) => TimedValue(
               timeSec: e.timestampUtc.millisecondsSinceEpoch ~/ 1000,
               value: e.buyBestPrice,
             ),
           )
-          .toList();
-    }
+          .toList(),
+    };
 
     final processed = ChartSeriesProcessor.processMultiSeries(
       rawByKey: rawByKey,
@@ -295,7 +420,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
     if (mainProc != null) {
       seriesList.add({
         'key': widget.summary.assetKey,
-        'label': widget.summary.labelFor(isArabic: widget.strings.isArabic),
+        'label': _fullTitle,
         'color': '#F0B90B',
         'solid': mainProc.solidPoints
             .map((p) => {'time': p.timeSec, 'value': p.value})
@@ -328,10 +453,10 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
 
     final payload = {
       'mode': 'compare',
-      'title': widget.summary.labelFor(isArabic: widget.strings.isArabic),
+      'title': _fullTitle,
       'unit': widget.summary.unit,
       'isRtl': widget.strings.isArabic,
-      'isFullscreen': false,
+      'isFullscreen': widget.isFullscreen,
       'tzOffsetSec': AppTimezone.activeOffsetSeconds,
       'tzLabel': AppTimezone.utcOffsetLabel(),
       'autoFit': autoFit,
@@ -366,11 +491,251 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
           _ => '1H',
         };
 
+  void _openFullscreen() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ProChartFullscreenScreen(
+          strings: widget.strings,
+          title: _fullTitle,
+          builder: (_, onRotate) => AssetDetailChartScreen(
+            strings: widget.strings,
+            summary: widget.summary,
+            sourceFilter: widget.sourceFilter,
+            isFullscreen: true,
+            onRotateToggle: onRotate,
+            initialTimeframe: _timeframe,
+            initialCompareP2P: _compareP2P,
+            initialStyle: _styleMode,
+            initialInterval: _interval,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildIntervalAndStyleStrip(AppStrings s) {
+    if (_compareP2P && _canCompareP2P) return const SizedBox.shrink();
+    const intervals = [
+      TvCandleInterval.m5,
+      TvCandleInterval.m15,
+      TvCandleInterval.m30,
+      TvCandleInterval.h1,
+      TvCandleInterval.h4,
+      TvCandleInterval.d1,
+    ];
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          _StudioChip(
+            label: s.styleCandles,
+            selected: _styleMode == TvStyleMode.candles,
+            color: AppColors.binanceGold,
+            onTap: () {
+              setState(() => _styleMode = TvStyleMode.candles);
+              unawaited(_pushToTradingView(autoFit: false));
+            },
+          ),
+          const SizedBox(width: 5),
+          _StudioChip(
+            label: s.styleLineArea,
+            selected: _styleMode == TvStyleMode.area,
+            color: AppColors.infoBlue,
+            onTap: () {
+              setState(() => _styleMode = TvStyleMode.area);
+              unawaited(_pushToTradingView(autoFit: false));
+            },
+          ),
+          const SizedBox(width: 10),
+          for (final iv in intervals) ...[
+            _StudioChip(
+              label: iv.label,
+              selected: _interval == iv,
+              color: const Color(0xFF2962FF),
+              onTap: () {
+                if (_interval == iv) return;
+                setState(() => _interval = iv);
+                unawaited(_pushToTradingView(autoFit: true));
+              },
+            ),
+            const SizedBox(width: 4),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStudioCanvas() {
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFF131722),
+        borderRadius: BorderRadius.circular(widget.isFullscreen ? 10 : 16),
+        border: Border.all(color: const Color(0xFF2A2E39)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          WebViewWidget(
+            controller: _tvController,
+            gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{
+              Factory<OneSequenceGestureRecognizer>(
+                () => EagerGestureRecognizer(),
+              ),
+            },
+          ),
+          if (_tvLoading)
+            const Center(
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: AppColors.binanceGold,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = widget.strings;
     final asset = widget.summary;
-    final title = asset.labelFor(isArabic: s.isArabic);
+    final srcBadge = widget.sourceFilter ?? asset.latestSource;
+    final srcColor = PriceSeriesKey.sourceColor(srcBadge);
+
+    if (widget.isFullscreen) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(6, 4, 6, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final tf in [
+                    TimeframeFilter.h24,
+                    TimeframeFilter.d7,
+                    TimeframeFilter.d30,
+                    TimeframeFilter.all,
+                  ]) ...[
+                    _StudioChip(
+                      label: _tfLabel(tf),
+                      selected: _timeframe == tf,
+                      color: AppColors.binanceGold,
+                      onTap: () {
+                        setState(() => _timeframe = tf);
+                        unawaited(_loadData(autoFit: true));
+                      },
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  if (_canCompareP2P) ...[
+                    const SizedBox(width: 6),
+                    _StudioChip(
+                      label: s.compareWithP2P,
+                      selected: _compareP2P,
+                      color: AppColors.buyGreen,
+                      onTap: () {
+                        setState(() => _compareP2P = !_compareP2P);
+                        unawaited(_pushToTradingView(autoFit: true));
+                      },
+                    ),
+                  ],
+                  const SizedBox(width: 8),
+                  _buildIntervalAndStyleStrip(s),
+                  const SizedBox(width: 8),
+                  ProChartToolbar(
+                    strings: s,
+                    activeTool: _activeTool,
+                    indicators: _indicators,
+                    hasDrawings: _drawings.isNotEmpty,
+                    lastHlinePrice: null,
+                    showWalletAvgBuy: _canCompareP2P && _showWalletAvgBuy,
+                    walletAvgBuyPrice:
+                        _canCompareP2P ? _walletAvgBuyPrice : null,
+                    onToggleWalletAvgBuy:
+                        _canCompareP2P ? _toggleWalletAvgBuy : null,
+                    magnetEnabled: _magnetEnabled,
+                    onToggleMagnet: () {
+                      setState(() => _magnetEnabled = !_magnetEnabled);
+                      unawaited(
+                        _tvController.runJavaScript(
+                          'window.setProMagnet($_magnetEnabled);',
+                        ),
+                      );
+                    },
+                    onToolChanged: (tool) {
+                      setState(() => _activeTool = tool);
+                      unawaited(
+                        _tvController.runJavaScript(
+                          "window.setProTool('${tool.name}');",
+                        ),
+                      );
+                    },
+                    onIndicatorsChanged: (next) {
+                      setState(() => _indicators = next);
+                      unawaited(_pushToTradingView(autoFit: false));
+                    },
+                    onUndo: () async {
+                      if (_drawings.isEmpty || _drawings.last.id == null) return;
+                      await _db.deleteChartDrawing(_drawings.last.id!);
+                      await _loadDrawings();
+                    },
+                    onClear: () async {
+                      await _db.clearChartDrawings(_chartKey);
+                      await _loadDrawings();
+                    },
+                    onFit: () => unawaited(
+                      _tvController.runJavaScript('window.fitProChart();'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            Expanded(
+              child: Row(
+                children: [
+                  TradingViewStudioLeftRail(
+                    activeTool: _activeTool,
+                    magnetEnabled: _magnetEnabled,
+                    hasDrawings: _drawings.isNotEmpty,
+                    onToolChanged: (tool) {
+                      setState(() => _activeTool = tool);
+                      unawaited(
+                        _tvController.runJavaScript(
+                          "window.setProTool('${tool.name}');",
+                        ),
+                      );
+                    },
+                    onToggleMagnet: () {
+                      setState(() => _magnetEnabled = !_magnetEnabled);
+                      unawaited(
+                        _tvController.runJavaScript(
+                          'window.setProMagnet($_magnetEnabled);',
+                        ),
+                      );
+                    },
+                    onUndo: () async {
+                      if (_drawings.isEmpty || _drawings.last.id == null) return;
+                      await _db.deleteChartDrawing(_drawings.last.id!);
+                      await _loadDrawings();
+                    },
+                    onClear: () async {
+                      await _db.clearChartDrawings(_chartKey);
+                      await _loadDrawings();
+                    },
+                    onRotateToggle: widget.onRotateToggle,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(child: _buildStudioCanvas()),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     final vals = _history.map((e) => e.price).toList();
     final minV = vals.isNotEmpty ? vals.reduce(math.min) : asset.latestPrice;
@@ -388,9 +753,29 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
       child: Scaffold(
         backgroundColor: AppColors.background,
         appBar: AppBar(
-          title: Text(
-            title,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                asset.labelFor(isArabic: s.isArabic),
+                style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+              ),
+              Text(
+                widget.sourceFilter != null
+                    ? PriceSeriesKey.sourceLabel(
+                        widget.sourceFilter,
+                        isArabic: s.isArabic,
+                      )
+                    : PriceSeriesKey.sourceLabel(null, isArabic: s.isArabic),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: widget.sourceFilter != null
+                      ? srcColor
+                      : AppColors.textSecondary,
+                ),
+              ),
+            ],
           ),
         ),
         body: _loading
@@ -481,7 +866,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Chart Mode Switcher (Classic vs TradingView Pro)
+                  // Chart Mode Switcher (TradingView Studio vs Classic)
                   Container(
                     padding: const EdgeInsets.all(4),
                     decoration: BoxDecoration(
@@ -508,8 +893,8 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                             accentGold: true,
                             onTap: () {
                               setState(() => _useTradingView = true);
-                              if (!_tvPageReady) _ensureTvHtml();
-                              _pushToTradingView();
+                              if (!_tvPageReady) unawaited(_ensureTvHtml());
+                              unawaited(_pushToTradingView(autoFit: true));
                             },
                           ),
                         ),
@@ -518,7 +903,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                   ),
                   const SizedBox(height: 10),
 
-                  // Timeframes + P2P Overlay
+                  // Timeframes
                   Row(
                     children: [
                       for (final tf in [
@@ -534,7 +919,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                               borderRadius: BorderRadius.circular(8),
                               onTap: () {
                                 setState(() => _timeframe = tf);
-                                _loadData();
+                                unawaited(_loadData(autoFit: true));
                               },
                               child: Container(
                                 padding: const EdgeInsets.symmetric(vertical: 6),
@@ -568,6 +953,11 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                   ),
                   const SizedBox(height: 8),
 
+                  if (_useTradingView) ...[
+                    _buildIntervalAndStyleStrip(s),
+                    const SizedBox(height: 8),
+                  ],
+
                   Wrap(
                     spacing: 8,
                     runSpacing: 6,
@@ -587,7 +977,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                           ),
                           onSelected: (v) {
                             setState(() => _compareP2P = v);
-                            _pushToTradingView();
+                            unawaited(_pushToTradingView(autoFit: true));
                           },
                         ),
                       if (_canCompareP2P && !_useTradingView)
@@ -633,13 +1023,14 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                           onToolChanged: (tool) {
                             setState(() => _activeTool = tool);
                             unawaited(
-                              _tvController
-                                  .runJavaScript("window.setProTool('${tool.name}');"),
+                              _tvController.runJavaScript(
+                                "window.setProTool('${tool.name}');",
+                              ),
                             );
                           },
                           onIndicatorsChanged: (next) {
                             setState(() => _indicators = next);
-                            _pushToTradingView(autoFit: false);
+                            unawaited(_pushToTradingView(autoFit: false));
                           },
                           onUndo: () async {
                             if (_drawings.isEmpty || _drawings.last.id == null) {
@@ -655,21 +1046,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                           onFit: () => unawaited(
                             _tvController.runJavaScript('window.fitProChart();'),
                           ),
-                          onFullscreen: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => ProChartFullscreenScreen(
-                                  strings: s,
-                                  title: widget.summary
-                                      .labelFor(isArabic: s.isArabic),
-                                  child: AssetDetailChartScreen(
-                                    strings: s,
-                                    summary: widget.summary,
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
+                          onFullscreen: _openFullscreen,
                         ),
                     ],
                   ),
@@ -677,16 +1054,22 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
 
                   // Chart Box
                   Container(
-                    height: _useTradingView && (_indicators.rsi || _indicators.macd)
-                        ? 440
+                    height: _useTradingView
+                        ? ((_indicators.rsi || _indicators.macd) ? 480 : 370)
                         : 320,
                     padding: _useTradingView
                         ? EdgeInsets.zero
                         : const EdgeInsets.fromLTRB(10, 16, 10, 10),
                     decoration: BoxDecoration(
-                      color: AppColors.surface,
+                      color: _useTradingView
+                          ? const Color(0xFF131722)
+                          : AppColors.surface,
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: AppColors.border),
+                      border: Border.all(
+                        color: _useTradingView
+                            ? const Color(0xFF2A2E39)
+                            : AppColors.border,
+                      ),
                     ),
                     child: _history.isEmpty
                         ? Center(
@@ -696,28 +1079,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                             ),
                           )
                         : _useTradingView
-                            ? ClipRRect(
-                                borderRadius: BorderRadius.circular(18),
-                                child: Stack(
-                                  children: [
-                                    WebViewWidget(
-                                      controller: _tvController,
-                                      gestureRecognizers: <Factory<
-                                          OneSequenceGestureRecognizer>>{
-                                        Factory<OneSequenceGestureRecognizer>(
-                                          () => EagerGestureRecognizer(),
-                                        ),
-                                      },
-                                    ),
-                                    if (_tvLoading)
-                                      const Center(
-                                        child: CircularProgressIndicator(
-                                          color: AppColors.binanceGold,
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              )
+                            ? _buildStudioCanvas()
                             : _buildClassicChart(minV, maxV),
                   ),
                   const SizedBox(height: 16),
@@ -747,12 +1109,30 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(
-                                  AppTimezone.formatDateTimeMin(pt.timestampUtc),
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.textSecondary,
-                                  ),
+                                Row(
+                                  children: [
+                                    Text(
+                                      AppTimezone.formatDateTimeMin(pt.timestampUtc),
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                    if (widget.sourceFilter == null) ...[
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        PriceSeriesKey.sourceLabel(
+                                          pt.source,
+                                          isArabic: s.isArabic,
+                                        ),
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: PriceSeriesKey.sourceColor(pt.source),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
                                 ),
                                 Text(
                                   '${pt.price.toStringAsFixed(pt.price >= 100 ? 0 : 2)} ${pt.unit}',
@@ -808,7 +1188,6 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
     var chartMaxY = maxV;
 
     if (_compareP2P && _canCompareP2P && _p2pHistory.isNotEmpty) {
-      // Align P2P points linearly onto the same X domain for easy comparison
       final p2pSpots = <FlSpot>[];
       final count = _history.length;
       for (var i = 0; i < count; i++) {
@@ -899,18 +1278,20 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
           bottomTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
-              reservedSize: 22,
-              interval: math.max(1.0, (_history.length / 4).ceilToDouble()),
-              getTitlesWidget: (val, meta) {
-                final idx = val.round();
+              reservedSize: 24,
+              interval: math.max(1, _history.length / 4),
+              getTitlesWidget: (v, _) {
+                final idx = v.round();
                 if (idx < 0 || idx >= _history.length) {
                   return const SizedBox.shrink();
                 }
-                final fmt = AppTimezone.formatShort(_history[idx].timestampUtc);
+                final label = AppTimezone.formatShort(
+                  _history[idx].timestampUtc,
+                );
                 return Padding(
                   padding: const EdgeInsets.only(top: 5),
                   child: Text(
-                    fmt.length >= 5 ? fmt.substring(0, 5) : fmt,
+                    label,
                     style: const TextStyle(
                       fontSize: 9.5,
                       color: AppColors.textMuted,
@@ -924,64 +1305,83 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
             sideTitles: SideTitles(
               showTitles: true,
               reservedSize: 48,
-              getTitlesWidget: (val, meta) {
-                if (val == meta.min || val == meta.max) {
-                  return const SizedBox.shrink();
-                }
-                return Text(
-                  val.toStringAsFixed(val >= 100 ? 0 : 2),
-                  style: const TextStyle(fontSize: 9.5, color: AppColors.textMuted),
-                );
-              },
+              getTitlesWidget: (v, _) => Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: Text(
+                  v >= 100 ? v.toStringAsFixed(0) : v.toStringAsFixed(2),
+                  style: const TextStyle(
+                    fontSize: 9.5,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ),
             ),
           ),
         ),
         lineTouchData: LineTouchData(
-          handleBuiltInTouches: true,
           touchTooltipData: LineTouchTooltipData(
             getTooltipColor: (_) => AppColors.surfaceElevated,
-            tooltipBorder: const BorderSide(color: AppColors.border),
-            getTooltipItems: (touchedSpots) {
-              final live = _history.isNotEmpty ? _history.last.price : 0.0;
-              return touchedSpots.map((barSpot) {
-                final idx = barSpot.x.round().clamp(0, _history.length - 1);
-                final pt = _history[idx];
-                final delta =
-                    ChartSeriesProcessor.cursorDeltaVsLive(barSpot.y, live);
-                final sign = delta.diff >= 0 ? '+' : '';
-                return LineTooltipItem(
-                  '${barSpot.y.toStringAsFixed(barSpot.y >= 100 ? 0 : 2)} ${widget.summary.unit}\n',
-                  const TextStyle(
-                    color: AppColors.binanceGold,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 12,
-                  ),
-                  children: [
-                    TextSpan(
-                      text:
-                          '${widget.strings.vsCurrentLabel}: $sign${delta.diff.toStringAsFixed(2)} ($sign${delta.pct.toStringAsFixed(2)}%)\n',
-                      style: TextStyle(
-                        color: delta.diff >= 0
-                            ? AppColors.buyGreen
-                            : AppColors.sellRed,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 10,
-                      ),
-                    ),
-                    TextSpan(
-                      text: AppTimezone.formatFull(pt.timestampUtc),
-                      style: const TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 9.5,
-                      ),
-                    ),
-                  ],
-                );
-              }).toList();
-            },
+            getTooltipItems: (touchedSpots) => touchedSpots.map((spot) {
+              final idx = spot.x.round().clamp(0, _history.length - 1);
+              final pt = _history[idx];
+              final live = _history.last.price;
+              final diff = spot.y - live;
+              final pct = live > 0 ? (diff / live) * 100.0 : 0.0;
+              final sign = diff >= 0 ? '+' : '';
+              return LineTooltipItem(
+                '${spot.y.toStringAsFixed(spot.y >= 100 ? 0 : 2)} ${pt.unit}\n'
+                '${AppTimezone.formatDayTime(pt.timestampUtc)}\n'
+                '${widget.strings.vsCurrentLabel}: $sign${diff.toStringAsFixed(2)} ($sign${pct.toStringAsFixed(2)}%)',
+                TextStyle(
+                  color: spot.barIndex == 0
+                      ? AppColors.binanceGold
+                      : AppColors.buyGreen,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              );
+            }).toList(),
           ),
         ),
         lineBarsData: bars,
+      ),
+    );
+  }
+}
+
+class _StudioChip extends StatelessWidget {
+  const _StudioChip({
+    required this.label,
+    required this.selected,
+    required this.color,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        decoration: BoxDecoration(
+          color: selected ? color.withValues(alpha: 0.2) : AppColors.surfaceElevated,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: selected ? color : AppColors.border),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w800,
+            color: selected ? color : AppColors.textSecondary,
+          ),
+        ),
       ),
     );
   }
@@ -996,22 +1396,27 @@ class _StatCol extends StatelessWidget {
   Widget build(BuildContext context) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
           color: AppColors.background.withValues(alpha: 0.65),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppColors.border),
+          border: Border.all(color: AppColors.border.withValues(alpha: 0.7)),
         ),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label, style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+            Text(
+              label,
+              style: const TextStyle(fontSize: 10.5, color: AppColors.textMuted),
+            ),
             const SizedBox(height: 2),
             Text(
               value,
               style: const TextStyle(
-                fontSize: 12.5,
+                fontSize: 13,
                 fontWeight: FontWeight.w800,
                 color: AppColors.textPrimary,
+                fontFeatures: [FontFeature.tabularFigures()],
               ),
             ),
           ],
@@ -1038,28 +1443,36 @@ class _ModeTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = accentGold ? AppColors.binanceGold : AppColors.surfaceElevated;
-    final fg = accentGold ? AppColors.background : AppColors.textPrimary;
+    final bg = selected
+        ? (accentGold ? AppColors.binanceGold : AppColors.surfaceElevated)
+        : Colors.transparent;
+    final fg = selected
+        ? (accentGold ? AppColors.background : AppColors.textPrimary)
+        : AppColors.textSecondary;
     return InkWell(
       borderRadius: BorderRadius.circular(10),
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 9),
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
         decoration: BoxDecoration(
-          color: selected ? bg : Colors.transparent,
+          color: bg,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 15, color: selected ? fg : AppColors.textSecondary),
+            Icon(icon, size: 15, color: fg),
             const SizedBox(width: 5),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-                color: selected ? fg : AppColors.textSecondary,
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: fg,
+                ),
               ),
             ),
           ],

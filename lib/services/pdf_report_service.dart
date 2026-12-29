@@ -61,16 +61,23 @@ class PdfReportService {
       spreadPctAvg = spreadPcts.reduce((a, b) => a + b) / spreadPcts.length;
     }
 
-    String txTypeLabel(WalletTxType t) {
+    String txTypeLabel(WalletTxType t, TxFundingMode fm) {
+      final tag = fm == TxFundingMode.walletCash
+          ? (isArabic ? ' (كاش)' : ' (Cash)')
+          : '';
       switch (t) {
         case WalletTxType.buy:
-          return isArabic ? 'شراء' : 'Buy';
+          return '${isArabic ? 'شراء' : 'Buy'}$tag';
         case WalletTxType.sell:
-          return isArabic ? 'بيع' : 'Sell';
+          return '${isArabic ? 'بيع' : 'Sell'}$tag';
         case WalletTxType.deposit:
-          return isArabic ? 'إيداع' : 'Deposit';
+          return isArabic ? 'إيداع USDT' : 'USDT In';
         case WalletTxType.withdraw:
-          return isArabic ? 'سحب' : 'Withdraw';
+          return isArabic ? 'سحب USDT' : 'USDT Out';
+        case WalletTxType.depositLyd:
+          return isArabic ? 'إيداع د.ل' : 'LYD In';
+        case WalletTxType.withdrawLyd:
+          return isArabic ? 'سحب د.ل' : 'LYD Out';
       }
     }
 
@@ -190,8 +197,9 @@ class PdfReportService {
               _kpiBox(
                 label: isArabic ? 'الرصيد الحالي' : 'Current Balance',
                 value: '${summary.currentUsdt.toStringAsFixed(2)} USDT',
-                sub:
-                    '${isArabic ? 'القيمة' : 'Value'}: ${summary.currentMarketValueLyd.toStringAsFixed(2)} ${isArabic ? 'د.ل' : 'LYD'}',
+                sub: summary.currentLydCash > 0.005
+                    ? '${isArabic ? 'كاش د.ل' : 'Cash'}: ${summary.currentLydCash.toStringAsFixed(2)} • ${isArabic ? 'الإجمالي' : 'Total'}: ${summary.totalEquityLyd.toStringAsFixed(2)}'
+                    : '${isArabic ? 'القيمة' : 'Value'}: ${summary.currentMarketValueLyd.toStringAsFixed(2)} ${isArabic ? 'د.ل' : 'LYD'}',
                 color: _dark,
               ),
             ],
@@ -349,14 +357,18 @@ class PdfReportService {
                 final feeText = tx.feeAmount > 0
                     ? '${tx.feeAmount.toStringAsFixed(2)} ${tx.feeCurrency == FeeCurrency.usdt ? 'USDT' : 'LYD'}'
                     : '-';
-                final pnlText = ev.realizedPnlLyd != null
-                    ? fmtSigned(ev.realizedPnlLyd!)
+                final pnlVal = ev.displayPnlLyd;
+                final pnlPct = ev.displayPnlPercent;
+                final pnlText = pnlVal != null
+                    ? '${fmtSigned(pnlVal)}${pnlPct != null ? ' (${fmtSigned(pnlPct)}%)' : ''}'
                     : '-';
                 return [
                   dt,
-                  txTypeLabel(tx.type),
-                  tx.usdtAmount.toStringAsFixed(2),
-                  tx.priceLyd > 0 ? tx.priceLyd.toStringAsFixed(2) : '-',
+                  txTypeLabel(tx.type, tx.fundingMode),
+                  tx.type.isLydOnly ? '-' : tx.usdtAmount.toStringAsFixed(2),
+                  tx.type.isLydOnly
+                      ? '-'
+                      : (tx.priceLyd > 0 ? tx.priceLyd.toStringAsFixed(2) : '-'),
                   feeText,
                   tx.totalLyd.toStringAsFixed(2),
                   pnlText,
