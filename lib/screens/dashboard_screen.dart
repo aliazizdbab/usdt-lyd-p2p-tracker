@@ -18,6 +18,7 @@ import '../services/google_drive_backup_service.dart';
 import '../services/live_monitor_bridge.dart';
 import '../services/lydollar_service.dart';
 import '../services/market_data_service.dart';
+import '../services/notification_price_parser.dart';
 import '../services/receipt_ocr_bridge.dart';
 import '../services/timezone_service.dart';
 import '../services/update_service.dart';
@@ -159,6 +160,12 @@ class _DashboardScreenState extends State<DashboardScreen>
       }),
     );
 
+    // Wire live Android NotificationListenerService price capture (opt-in).
+    NotificationPriceBridge.setOnLiveNotificationListener((payload) {
+      unawaited(_ingestNotificationPayloads([payload]));
+    });
+    unawaited(_drainCapturedNotifications());
+
     // Immediately sync BOTH 24/7 cloud history, live Binance P2P, and @lydollar.
     unawaited(_syncAll(includeCloudHistory: true));
     unawaited(_syncLydollar());
@@ -173,6 +180,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     if (state == AppLifecycleState.resumed) {
       _startCountdownTicker();
       _startLydollarTimer();
+      unawaited(_drainCapturedNotifications());
       _syncIfStale();
     } else if (state == AppLifecycleState.paused) {
       _countdownTimer?.cancel();
@@ -234,7 +242,30 @@ class _DashboardScreenState extends State<DashboardScreen>
     _driveService.dispose();
     _lydollarService.dispose();
     ReceiptOcrBridge.setOnSharedImagesListener(null);
+    NotificationPriceBridge.setOnLiveNotificationListener(null);
     super.dispose();
+  }
+
+  Future<void> _drainCapturedNotifications() async {
+    try {
+      final buffered = await NotificationPriceBridge.consumeBufferedNotifications();
+      if (buffered.isNotEmpty) {
+        await _ingestNotificationPayloads(buffered);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _ingestNotificationPayloads(
+    List<CapturedNotificationPayload> payloads,
+  ) async {
+    if (payloads.isEmpty) return;
+    final parsed = <LydollarRatePoint>[];
+    for (final payload in payloads) {
+      parsed.addAll(NotificationPriceParser.parse(payload));
+    }
+    if (parsed.isEmpty) return;
+    await _db.upsertLydollarRates(parsed);
+    await _reloadFromDb();
   }
 
   void _startCountdownTicker() {

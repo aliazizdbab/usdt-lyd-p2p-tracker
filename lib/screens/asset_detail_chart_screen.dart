@@ -316,9 +316,11 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
       ],
       filterOutliers: true,
     );
-    return ChartSeriesProcessor.buildOhlcBuckets(clean, _interval.bucketSec)
-        .map((b) => b.toSingleChartPoint())
-        .toList();
+    return ChartSeriesProcessor.buildOhlcBuckets(
+      clean,
+      _interval.bucketSec,
+      calendarUnit: _interval.calendarUnit,
+    ).map((b) => b.toSingleChartPoint()).toList();
   }
 
   Future<void> _pushToTradingView({bool autoFit = false}) async {
@@ -492,14 +494,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
 
   List<Widget> _buildIntervalAndStyleWidgets(AppStrings s) {
     if (_compareP2P && _canCompareP2P) return const [];
-    const intervals = [
-      TvCandleInterval.m5,
-      TvCandleInterval.m15,
-      TvCandleInterval.m30,
-      TvCandleInterval.h1,
-      TvCandleInterval.h4,
-      TvCandleInterval.d1,
-    ];
+    const intervals = TvCandleInterval.values;
     return [
       _StudioChip(
         label: s.styleCandles,

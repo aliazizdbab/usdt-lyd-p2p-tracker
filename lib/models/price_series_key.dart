@@ -18,6 +18,7 @@ class PriceSeriesKey {
   });
 
   static const String binanceP2pSource = 'binance_p2p';
+  static const String notifLiveSource = 'notif_live';
   static const String lydollarSource = 'lydollar';
   static const String almashhadSource = 'almashhad';
   static const String dollar2daySource = 'dollar2day';
@@ -33,6 +34,7 @@ class PriceSeriesKey {
 
   static const List<String> orderedSources = [
     binanceP2pSource,
+    notifLiveSource,
     lydollarSource,
     almashhadSource,
     dollar2daySource,
@@ -97,6 +99,8 @@ class PriceSeriesKey {
         return isArabic ? 'الكل (مدمج)' : 'All (Merged)';
       case binanceP2pSource:
         return 'Binance P2P';
+      case notifLiveSource:
+        return isArabic ? 'إشعارات لحظية' : 'Live Alerts';
       case lydollarSource:
         return '@lydollar';
       case almashhadSource:
@@ -114,6 +118,8 @@ class PriceSeriesKey {
     switch (source) {
       case binanceP2pSource:
         return AppColors.binanceGold;
+      case notifLiveSource:
+        return const Color(0xFF06B6D4);
       case lydollarSource:
         return const Color(0xFF38BDF8);
       case almashhadSource:

@@ -8,6 +8,7 @@ import html as html_lib
 import json
 import re
 import sys
+import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -21,8 +22,8 @@ HEADERS = {
     "Accept-Language": "ar,en;q=0.9",
 }
 AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
-MAX_RATES = 50000
-MAX_NEWS = 300
+MAX_RATES = 250000
+MAX_NEWS = 400
 
 
 def strip_html(raw: str) -> str:
@@ -35,10 +36,10 @@ def classify_line(label: str, val_part: str, price: float, is_official: bool):
     compact = label.replace(" ", "")
 
     if is_official and ("سعر البيع" in label or compact == "البيع"):
-        if 3.0 <= price <= 15.0:
+        if 1.0 <= price <= 15.0:
             return ("cbl_sell", "الرسمي المركزي (بيع)", "CBL Official (Sell)", "official", "LYD")
     if is_official and ("سعر الشراء" in label or compact == "الشراء"):
-        if 3.0 <= price <= 15.0:
+        if 1.0 <= price <= 15.0:
             return ("cbl_buy", "الرسمي المركزي (شراء)", "CBL Official (Buy)", "official", "LYD")
 
     if "أونصة" in label or "اونصة" in label:
@@ -104,27 +105,27 @@ def classify_line(label: str, val_part: str, price: float, is_official: bool):
         return None
 
     if "صك" in label:
-        if 4.0 <= price <= 30.0:
+        if 3.0 <= price <= 30.0:
             return ("usd_check", "الدولار صك", "USD Check", "currency", "LYD")
         return None
 
     if "حوالة" in label or ("تركيا" in label and "دولار" in label):
-        if 4.0 <= price <= 30.0:
+        if 3.0 <= price <= 30.0:
             return ("usd_turkey", "حوالة دولار تركيا", "USD Turkey Transfer", "currency", "LYD")
         return None
 
     if "يورو" in label:
-        if 4.0 <= price <= 35.0:
+        if 3.0 <= price <= 35.0:
             return ("eur", "اليورو", "Euro (EUR)", "currency", "LYD")
         return None
 
     if "باوند" in label or "استرليني" in label:
-        if 5.0 <= price <= 40.0:
+        if 4.0 <= price <= 40.0:
             return ("gbp", "الجنيه الإسترليني", "British Pound (GBP)", "currency", "LYD")
         return None
 
     if "دولار" in label:
-        if 4.0 <= price <= 30.0 and "رسمي" not in label and "مصرف" not in label:
+        if 3.0 <= price <= 30.0 and "رسمي" not in label and "مصرف" not in label:
             return ("usd_cash", "الدولار كاش (الموازي)", "USD Cash (Parallel)", "currency", "LYD")
         return None
 
@@ -358,7 +359,7 @@ def fetch_dollar2day_rates():
         dt_utc = datetime.now(timezone.utc)
         ts_utc = dt_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
         ts_ly = (dt_utc + timedelta(hours=2)).strftime("%Y-%m-%d %H:%M:%S")
-        msg_id = 800000000 + int(dt_utc.timestamp() // 3600)
+        msg_id = 800000000 + int(dt_utc.timestamp() // 60)
         tables = re.findall(r"<table[^>]*>(.*?)</table>", page, re.S)
         if not tables:
             return rates
@@ -453,6 +454,10 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", required=True, help="Output lydollar.json path")
     parser.add_argument("--pages", type=int, default=5)
+    parser.add_argument("--backfill-since", default="", help="Optional ISO date e.g. 2020-01-01 to paginate backwards")
+    parser.add_argument("--max-backfill-pages", type=int, default=800)
+    parser.add_argument("--loop-minutes", type=int, default=0, help="Run 1-minute live polling loop for N minutes")
+    parser.add_argument("--interval-seconds", type=int, default=60)
     args = parser.parse_args()
 
     out_path = Path(args.out)
@@ -472,51 +477,84 @@ def main() -> int:
         except Exception as exc:
             print(f"Warning: could not parse existing file: {exc}", file=sys.stderr)
 
-    pages_to_fetch = 15 if is_empty and args.pages < 15 else args.pages
-    next_before = None
-    lowest = None
-    for _ in range(pages_to_fetch):
-        url = f"{CHANNEL_URL}?before={next_before}" if next_before else CHANNEL_URL
-        req = urllib.request.Request(url, headers=HEADERS)
-        try:
-            body = urllib.request.urlopen(req, timeout=20).read().decode("utf-8", errors="replace")
-        except Exception as exc:
-            print(f"Fetch error ({url}): {exc}", file=sys.stderr)
-            break
-        rates, news, oldest = parse_html(body)
-        for r in rates:
-            existing_rates[(int(r["msg_id"]), r["asset_key"])] = r
-        for n in news:
+    def scrape_lydollar_pages(max_pages: int, start_before=None, stop_before_iso: str = ""):
+        next_before = start_before
+        lowest = start_before
+        for page_idx in range(max_pages):
+            url = f"{CHANNEL_URL}?before={next_before}" if next_before else CHANNEL_URL
+            req = urllib.request.Request(url, headers=HEADERS)
+            try:
+                body = urllib.request.urlopen(req, timeout=20).read().decode("utf-8", errors="replace")
+            except Exception as exc:
+                print(f"Fetch error ({url}): {exc}", file=sys.stderr)
+                break
+            rates, news, oldest = parse_html(body)
+            page_min_ts = None
+            for r in rates:
+                existing_rates[(int(r["msg_id"]), r["asset_key"])] = r
+                if page_min_ts is None or r["timestamp_utc"] < page_min_ts:
+                    page_min_ts = r["timestamp_utc"]
+            for n in news:
+                existing_news[int(n["msg_id"])] = n
+            if oldest is None or (lowest is not None and oldest >= lowest):
+                break
+            lowest = oldest
+            next_before = oldest
+            if stop_before_iso and page_min_ts and page_min_ts < stop_before_iso:
+                break
+            if page_idx > 0 and page_idx % 25 == 0:
+                print(f"Backfill progress: page={page_idx} oldest_id={oldest} min_ts={page_min_ts} total_rates={len(existing_rates)}", flush=True)
+                time.sleep(0.35)
+
+    def collect_secondary():
+        sec_rates, sec_news = fetch_almashhad_recent()
+        sec_rates.extend(fetch_dollar2day_rates())
+
+        ly_base = {}
+        for r in existing_rates.values():
+            if r.get("source") == "lydollar" and r.get("asset_key") in ("usd_cash", "usd_check"):
+                prev = ly_base.get(r["asset_key"])
+                if prev is None or r["timestamp_utc"] > prev["timestamp_utc"]:
+                    ly_base[r["asset_key"]] = r
+
+        for r in sec_rates:
+            k = r["asset_key"]
+            if k in ly_base and ly_base[k]["price"] > 0:
+                if abs(r["price"] - ly_base[k]["price"]) / ly_base[k]["price"] > 0.15:
+                    continue
+            existing_rates[(int(r["msg_id"]), k)] = r
+        for n in sec_news:
             existing_news[int(n["msg_id"])] = n
-        if oldest is None or (lowest is not None and oldest >= lowest):
-            break
-        lowest = oldest
-        next_before = oldest
 
-    # Secondary open sources (Almashhad + Dollar2Day)
-    sec_rates, sec_news = fetch_almashhad_recent()
-    sec_rates.extend(fetch_dollar2day_rates())
+        prem = compute_check_premium(existing_rates)
+        if prem is not None:
+            existing_rates[(int(prem["msg_id"]), prem["asset_key"])] = prem
 
-    # Cross-check secondary usd_cash/usd_check against latest @lydollar readings
-    ly_base = {}
-    for r in existing_rates.values():
-        if r.get("source") == "lydollar" and r.get("asset_key") in ("usd_cash", "usd_check"):
-            prev = ly_base.get(r["asset_key"])
-            if prev is None or r["timestamp_utc"] > prev["timestamp_utc"]:
-                ly_base[r["asset_key"]] = r
-
-    for r in sec_rates:
-        k = r["asset_key"]
-        if k in ly_base and ly_base[k]["price"] > 0:
-            if abs(r["price"] - ly_base[k]["price"]) / ly_base[k]["price"] > 0.15:
-                continue
-        existing_rates[(int(r["msg_id"]), k)] = r
-    for n in sec_news:
-        existing_news[int(n["msg_id"])] = n
-
-    prem = compute_check_premium(existing_rates)
-    if prem is not None:
-        existing_rates[(int(prem["msg_id"]), prem["asset_key"])] = prem
+    if args.backfill_since:
+        ly_ids = [int(r["msg_id"]) for r in existing_rates.values() if r.get("source") == "lydollar"]
+        # Fetch latest 2 pages first, then continue backwards from oldest known ID
+        scrape_lydollar_pages(2)
+        start_from = min(ly_ids) if ly_ids else None
+        scrape_lydollar_pages(
+            args.max_backfill_pages,
+            start_before=start_from,
+            stop_before_iso=args.backfill_since,
+        )
+        collect_secondary()
+    elif args.loop_minutes > 0:
+        end_ts = time.time() + (args.loop_minutes * 60)
+        iteration = 0
+        while True:
+            iteration += 1
+            scrape_lydollar_pages(1 if iteration > 1 else max(1, args.pages))
+            collect_secondary()
+            if time.time() + args.interval_seconds > end_ts:
+                break
+            time.sleep(max(10, args.interval_seconds))
+    else:
+        pages_to_fetch = 15 if is_empty and args.pages < 15 else args.pages
+        scrape_lydollar_pages(pages_to_fetch)
+        collect_secondary()
 
     ordered_rates = sorted(existing_rates.values(), key=lambda x: (x["timestamp_utc"], x["msg_id"], x["asset_key"]))[-MAX_RATES:]
     ordered_news = sorted(existing_news.values(), key=lambda x: (x["timestamp_utc"], x["msg_id"]), reverse=True)[:MAX_NEWS]
@@ -532,7 +570,9 @@ def main() -> int:
     }
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(payload, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
-    print(f"Saved multi-source archive: {len(ordered_rates)} rates, {len(ordered_news)} news items")
+    min_ts = ordered_rates[0]["timestamp_utc"] if ordered_rates else "-"
+    max_ts = ordered_rates[-1]["timestamp_utc"] if ordered_rates else "-"
+    print(f"Saved multi-source archive: {len(ordered_rates)} rates ({min_ts} .. {max_ts}), {len(ordered_news)} news items")
     return 0
 
 

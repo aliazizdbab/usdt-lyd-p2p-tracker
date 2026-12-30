@@ -176,9 +176,13 @@ class LydollarService {
     }
 
     return points.where((p) {
-      if (p.source == 'lydollar' || p.source == 'derived') return true;
+      if (p.source == 'lydollar' ||
+          p.source == 'derived' ||
+          p.source == 'notif_live') {
+        return true;
+      }
       if (p.assetKey == 'usd_cash' || p.assetKey == 'usd_check') {
-        if (p.price < 4.0 || p.price > 30.0) return false;
+        if (p.price < 3.0 || p.price > 30.0) return false;
         final base = baselines[p.assetKey];
         if (base != null && base.price > 0) {
           final dev = (p.price - base.price).abs() / base.price;
@@ -531,7 +535,7 @@ class LydollarService {
   ) {
     final tsUtc = nowUtc.toUtc();
     final tsLibya = PriceSnapshot.formatLibyaTime(tsUtc);
-    final msgId = 800000000 + (tsUtc.millisecondsSinceEpoch ~/ 3600000);
+    final msgId = 800000000 + (tsUtc.millisecondsSinceEpoch ~/ 60000);
     final out = <LydollarRatePoint>[];
     final seen = <String>{};
 
@@ -798,9 +802,9 @@ class LydollarService {
   }) {
     final l = label.replaceAll(' ', '');
 
-    // Official Central Bank rates
+    // Official Central Bank rates (relaxed to >= 1.0 for 2020 pre-devaluation)
     if (isOfficialPost && (label.contains('سعر البيع') || l == 'البيع')) {
-      if (price >= 3.0 && price <= 15.0) {
+      if (price >= 1.0 && price <= 15.0) {
         return const _AssetMeta(
           'cbl_sell',
           'الرسمي المركزي (بيع)',
@@ -811,7 +815,7 @@ class LydollarService {
       }
     }
     if (isOfficialPost && (label.contains('سعر الشراء') || l == 'الشراء')) {
-      if (price >= 3.0 && price <= 15.0) {
+      if (price >= 1.0 && price <= 15.0) {
         return const _AssetMeta(
           'cbl_buy',
           'الرسمي المركزي (شراء)',
@@ -962,7 +966,7 @@ class LydollarService {
 
     // Check / Certified check
     if (label.contains('صك') || label.contains('الصك')) {
-      if (price >= 4.0 && price <= 30.0) {
+      if (price >= 3.0 && price <= 30.0) {
         return const _AssetMeta(
           'usd_check',
           'الدولار صك',
@@ -976,7 +980,7 @@ class LydollarService {
 
     // Turkey transfer
     if (label.contains('حوالة') || (label.contains('تركيا') && label.contains('دولار'))) {
-      if (price >= 4.0 && price <= 30.0) {
+      if (price >= 3.0 && price <= 30.0) {
         return const _AssetMeta(
           'usd_turkey',
           'حوالة دولار تركيا',
@@ -990,7 +994,7 @@ class LydollarService {
 
     // Euro
     if (label.contains('يورو') || label.contains('اليورو')) {
-      if (price >= 4.0 && price <= 35.0) {
+      if (price >= 3.0 && price <= 35.0) {
         return const _AssetMeta(
           'eur',
           'اليورو',
@@ -1004,7 +1008,7 @@ class LydollarService {
 
     // GBP
     if (label.contains('باوند') || label.contains('استرليني')) {
-      if (price >= 5.0 && price <= 40.0) {
+      if (price >= 4.0 && price <= 40.0) {
         return const _AssetMeta(
           'gbp',
           'الجنيه الإسترليني',
@@ -1018,7 +1022,7 @@ class LydollarService {
 
     // USD Cash (parallel market)
     if (label.contains('الدولار') || label.contains('دولار')) {
-      if (price >= 4.0 && price <= 30.0 && !label.contains('رسمي') && !label.contains('مصرف')) {
+      if (price >= 3.0 && price <= 30.0 && !label.contains('رسمي') && !label.contains('مصرف')) {
         return const _AssetMeta(
           'usd_cash',
           'الدولار كاش (الموازي)',

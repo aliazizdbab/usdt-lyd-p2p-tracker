@@ -202,5 +202,81 @@ void main() {
       expect(bars.last.open, 10.50);
       expect(bars.last.close, 11.00);
     });
+
+    test('buildOhlcBuckets supports calendarUnit month and year across 2020-2026', () {
+      final ticks = [
+        TimedValue(
+          timeSec: DateTime.utc(2020, 1, 15).millisecondsSinceEpoch ~/ 1000,
+          value: 4.20,
+        ),
+        TimedValue(
+          timeSec: DateTime.utc(2020, 3, 10).millisecondsSinceEpoch ~/ 1000,
+          value: 4.60,
+        ),
+        TimedValue(
+          timeSec: DateTime.utc(2022, 6, 5).millisecondsSinceEpoch ~/ 1000,
+          value: 5.10,
+        ),
+        TimedValue(
+          timeSec: DateTime.utc(2026, 2, 1).millisecondsSinceEpoch ~/ 1000,
+          value: 11.40,
+        ),
+      ];
+
+      final yearly = ChartSeriesProcessor.buildOhlcBuckets(
+        ticks,
+        365 * 86400,
+        calendarUnit: 'year',
+      );
+      // 2020, 2021, 2022, 2023, 2024, 2025, 2026 => 7 contiguous calendar years
+      expect(yearly.length, 7);
+      expect(DateTime.fromMillisecondsSinceEpoch(yearly.first.timeSec * 1000, isUtc: true).year, 2020);
+      expect(DateTime.fromMillisecondsSinceEpoch(yearly.last.timeSec * 1000, isUtc: true).year, 2026);
+      expect(yearly.first.open, 4.20);
+      expect(yearly.first.close, 4.60);
+      // 2021 carry-forward doji at 4.60
+      expect(yearly[1].open, 4.60);
+      expect(yearly[1].close, 4.60);
+      expect(yearly.last.close, 11.40);
+
+      final monthly = ChartSeriesProcessor.buildOhlcBuckets(
+        ticks.sublist(0, 2),
+        30 * 86400,
+        calendarUnit: 'month',
+      );
+      // Jan 2020, Feb 2020 (doji), Mar 2020 => 3 exact months
+      expect(monthly.length, 3);
+      expect(DateTime.fromMillisecondsSinceEpoch(monthly[1].timeSec * 1000, isUtc: true).month, 2);
+      expect(monthly[1].open, 4.20);
+      expect(monthly[1].close, 4.20);
+      expect(monthly[2].open, 4.20);
+      expect(monthly[2].close, 4.60);
+    });
+
+    test('buildOhlcBuckets supports Monday-aligned calendarUnit week', () {
+      final ticks = [
+        TimedValue(
+          timeSec: DateTime.utc(2026, 1, 7).millisecondsSinceEpoch ~/ 1000, // Wed
+          value: 10.10,
+        ),
+        TimedValue(
+          timeSec: DateTime.utc(2026, 1, 21).millisecondsSinceEpoch ~/ 1000, // Wed 2 weeks later
+          value: 10.80,
+        ),
+      ];
+      final weekly = ChartSeriesProcessor.buildOhlcBuckets(
+        ticks,
+        7 * 86400,
+        calendarUnit: 'week',
+      );
+      expect(weekly.length, 3);
+      for (final b in weekly) {
+        final dt = DateTime.fromMillisecondsSinceEpoch(b.timeSec * 1000, isUtc: true);
+        expect(dt.weekday, DateTime.monday);
+      }
+      expect(weekly[1].open, 10.10);
+      expect(weekly[1].close, 10.10);
+      expect(weekly[2].close, 10.80);
+    });
   });
 }

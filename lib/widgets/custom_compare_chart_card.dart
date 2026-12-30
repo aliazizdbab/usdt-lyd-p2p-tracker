@@ -306,9 +306,11 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
     final raw = _rawByKey[key];
     if (raw == null || raw.isEmpty) return const [];
     final clean = ChartSeriesProcessor.cleanSeries(raw, filterOutliers: true);
-    return ChartSeriesProcessor.buildOhlcBuckets(clean, _interval.bucketSec)
-        .map((b) => b.toSingleChartPoint())
-        .toList();
+    return ChartSeriesProcessor.buildOhlcBuckets(
+      clean,
+      _interval.bucketSec,
+      calendarUnit: _interval.calendarUnit,
+    ).map((b) => b.toSingleChartPoint()).toList();
   }
 
   Future<void> _pushToChart({bool autoFit = false}) async {
@@ -647,14 +649,7 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
 
   List<Widget> _buildSingleSeriesControlWidgets(AppStrings s) {
     if (!_isSingleSeries) return const [];
-    const intervals = [
-      TvCandleInterval.m5,
-      TvCandleInterval.m15,
-      TvCandleInterval.m30,
-      TvCandleInterval.h1,
-      TvCandleInterval.h4,
-      TvCandleInterval.d1,
-    ];
+    const intervals = TvCandleInterval.values;
     return [
       _MiniStudioPill(
         label: s.styleCandles,
@@ -1485,6 +1480,7 @@ class _ChartPickerSheetState extends State<_ChartPickerSheet> {
                           children: [
                             for (final src in <String?>[
                               null,
+                              PriceSeriesKey.notifLiveSource,
                               PriceSeriesKey.lydollarSource,
                               PriceSeriesKey.almashhadSource,
                               PriceSeriesKey.dollar2daySource,

@@ -31,6 +31,8 @@ class LydollarRatePoint {
 
   static String sourceLabel(String source, {required bool isArabic}) {
     switch (source) {
+      case 'notif_live':
+        return isArabic ? 'إشعارات لحظية' : 'Live Alerts';
       case 'lydollar':
         return '@lydollar';
       case 'almashhad':

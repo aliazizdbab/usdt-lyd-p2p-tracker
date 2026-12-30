@@ -305,6 +305,10 @@ String buildProTradingViewHtml(String libJs) {
   const fmtTick = (sec, tickType) => {
     const d = new Date((Number(sec) + getTzOffsetSec()) * 1000);
     const pad = (n) => String(n).padStart(2, '0');
+    const lbl = cfg.intervalLabel || '';
+    if (lbl === '1Y' || tickType === 0) return `${d.getUTCFullYear()}`;
+    if (lbl === '1M') return `${d.getUTCFullYear()}/${pad(d.getUTCMonth()+1)}`;
+    if (lbl === '1W') return `${String(d.getUTCFullYear()).slice(2)}/${pad(d.getUTCMonth()+1)}/${pad(d.getUTCDate())}`;
     if (tickType <= 2) return `${pad(d.getUTCMonth()+1)}/${pad(d.getUTCDate())}`;
     return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
   };
@@ -313,6 +317,10 @@ String buildProTradingViewHtml(String libJs) {
     if (!Number.isFinite(sec) || sec <= 0) return '--';
     const d = new Date((Number(sec) + getTzOffsetSec()) * 1000);
     const pad = (n) => String(n).padStart(2, '0');
+    const lbl = cfg.intervalLabel || '';
+    if (lbl === '1Y') return `${d.getUTCFullYear()}`;
+    if (lbl === '1M') return `${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}`;
+    if (lbl === '1W' || lbl === '1D') return `${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}`;
     return `${pad(d.getUTCMonth()+1)}/${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
   }
 

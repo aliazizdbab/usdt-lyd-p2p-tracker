@@ -257,7 +257,9 @@ class ChartSeriesProcessor {
 
   /// Buckets cleaned time-series ticks into a **strictly uniform contiguous**
   /// OHLC time grid where every consecutive bar is separated by exactly
-  /// [bucketSec] seconds (e.g., 300s on 5m, 900s on 15m, 3600s on 1H).
+  /// [bucketSec] seconds (e.g., 60s on 1m, 300s on 5m, 900s on 15m, 3600s on 1H,
+  /// 86400s on 1D), or exact calendar weeks/months/years when [calendarUnit] is
+  /// `'week'`, `'month'`, or `'year'`.
   ///
   /// - Quiet intervals without new ticks are carried forward as flat doji bars
   ///   (`O = H = L = C = prevClose`) just like TradingView, so a 5m candle
@@ -268,11 +270,32 @@ class ChartSeriesProcessor {
     List<TimedValue> clean,
     int bucketSec, {
     int maxBars = 1500,
+    String? calendarUnit,
   }) {
     if (clean.isEmpty || bucketSec <= 0) return const [];
+
+    if (calendarUnit == 'month' || calendarUnit == 'year') {
+      return _buildCalendarOhlcBuckets(
+        clean,
+        isYear: calendarUnit == 'year',
+        maxBars: maxBars,
+      );
+    }
+
+    int alignBucket(int sec) {
+      if (calendarUnit == 'week') {
+        // Align to Monday 00:00 UTC (1970-01-01 was Thursday -> offset +3 days)
+        const weekSec = 604800;
+        const thuToMon = 3 * 86400;
+        return (((sec + thuToMon) ~/ weekSec) * weekSec) - thuToMon;
+      }
+      return (sec ~/ bucketSec) * bucketSec;
+    }
+
+    final stepSec = calendarUnit == 'week' ? 604800 : bucketSec;
     final buckets = <int, List<double>>{};
     for (final p in clean) {
-      final b = (p.timeSec ~/ bucketSec) * bucketSec;
+      final b = alignBucket(p.timeSec);
       buckets.putIfAbsent(b, () => []).add(p.value);
     }
     final sortedBucketTimes = buckets.keys.toList()..sort();
@@ -280,7 +303,7 @@ class ChartSeriesProcessor {
 
     final firstBucket = sortedBucketTimes.first;
     final lastBucket = sortedBucketTimes.last;
-    final minAllowedBucket = lastBucket - ((math.max(1, maxBars) - 1) * bucketSec);
+    final minAllowedBucket = lastBucket - ((math.max(1, maxBars) - 1) * stepSec);
     final windowStart =
         firstBucket > minAllowedBucket ? firstBucket : minAllowedBucket;
 
@@ -295,7 +318,7 @@ class ChartSeriesProcessor {
     }
 
     final bars = <OhlcBar>[];
-    for (var t = windowStart; t <= lastBucket; t += bucketSec) {
+    for (var t = windowStart; t <= lastBucket; t += stepSec) {
       final vals = buckets[t];
       if (vals != null && vals.isNotEmpty) {
         final open = prevClose ?? vals.first;
@@ -329,6 +352,71 @@ class ChartSeriesProcessor {
       }
     }
     return bars;
+  }
+
+  static List<OhlcBar> _buildCalendarOhlcBuckets(
+    List<TimedValue> clean, {
+    required bool isYear,
+    required int maxBars,
+  }) {
+    DateTime bucketStart(int sec) {
+      final dt = DateTime.fromMillisecondsSinceEpoch(sec * 1000, isUtc: true);
+      return isYear ? DateTime.utc(dt.year, 1, 1) : DateTime.utc(dt.year, dt.month, 1);
+    }
+
+    DateTime nextBucket(DateTime cur) => isYear
+        ? DateTime.utc(cur.year + 1, 1, 1)
+        : (cur.month == 12
+            ? DateTime.utc(cur.year + 1, 1, 1)
+            : DateTime.utc(cur.year, cur.month + 1, 1));
+
+    final buckets = <int, List<double>>{};
+    for (final p in clean) {
+      final bSec = bucketStart(p.timeSec).millisecondsSinceEpoch ~/ 1000;
+      buckets.putIfAbsent(bSec, () => []).add(p.value);
+    }
+    final sortedTimes = buckets.keys.toList()..sort();
+    if (sortedTimes.isEmpty) return const [];
+
+    var curDt = DateTime.fromMillisecondsSinceEpoch(sortedTimes.first * 1000, isUtc: true);
+    final endSec = sortedTimes.last;
+    final allBars = <OhlcBar>[];
+    double? prevClose;
+
+    while (curDt.millisecondsSinceEpoch ~/ 1000 <= endSec) {
+      final t = curDt.millisecondsSinceEpoch ~/ 1000;
+      final vals = buckets[t];
+      if (vals != null && vals.isNotEmpty) {
+        final open = prevClose ?? vals.first;
+        final close = vals.last;
+        var high = open;
+        var low = open;
+        for (final v in vals) {
+          if (v > high) high = v;
+          if (v < low) low = v;
+        }
+        allBars.add(
+          OhlcBar(timeSec: t, open: open, high: high, low: low, close: close),
+        );
+        prevClose = close;
+      } else if (prevClose != null) {
+        allBars.add(
+          OhlcBar(
+            timeSec: t,
+            open: prevClose,
+            high: prevClose,
+            low: prevClose,
+            close: prevClose,
+          ),
+        );
+      }
+      curDt = nextBucket(curDt);
+    }
+
+    if (allBars.length > maxBars) {
+      return allBars.sublist(allBars.length - maxBars);
+    }
+    return allBars;
   }
 
   /// Exact difference and percentage gap between crosshair cursor value and live price.

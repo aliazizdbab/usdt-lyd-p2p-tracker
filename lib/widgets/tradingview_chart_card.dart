@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -26,17 +25,21 @@ enum TvSideMode { both, buy, sell }
 enum TvStyleMode { candles, area }
 
 enum TvCandleInterval {
-  m1(60, '1m'),
-  m5(300, '5m'),
-  m15(900, '15m'),
-  m30(1800, '30m'),
-  h1(3600, '1H'),
-  h4(14400, '4H'),
-  d1(86400, '1D');
+  m1(60, '1m', null),
+  m5(300, '5m', null),
+  m15(900, '15m', null),
+  m30(1800, '30m', null),
+  h1(3600, '1H', null),
+  h4(14400, '4H', null),
+  d1(86400, '1D', null),
+  w1(604800, '1W', 'week'),
+  mo1(2592000, '1M', 'month'),
+  y1(31536000, '1Y', 'year');
 
-  const TvCandleInterval(this.bucketSec, this.label);
+  const TvCandleInterval(this.bucketSec, this.label, this.calendarUnit);
   final int bucketSec;
   final String label;
+  final String? calendarUnit;
 
   TimeframeFilter get recommendedLookback => switch (this) {
         TvCandleInterval.m1 => TimeframeFilter.h24,
@@ -46,6 +49,9 @@ enum TvCandleInterval {
         TvCandleInterval.h1 => TimeframeFilter.all,
         TvCandleInterval.h4 => TimeframeFilter.all,
         TvCandleInterval.d1 => TimeframeFilter.all,
+        TvCandleInterval.w1 => TimeframeFilter.all,
+        TvCandleInterval.mo1 => TimeframeFilter.all,
+        TvCandleInterval.y1 => TimeframeFilter.all,
       };
 
   int get defaultVisibleBars => switch (this) {
@@ -56,6 +62,9 @@ enum TvCandleInterval {
         TvCandleInterval.h1 => 96,
         TvCandleInterval.h4 => 108,
         TvCandleInterval.d1 => 120,
+        TvCandleInterval.w1 => 104,
+        TvCandleInterval.mo1 => 72,
+        TvCandleInterval.y1 => 10,
       };
 }
 
@@ -336,7 +345,6 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
   List<Map<String, dynamic>> _buildBucketedPoints() {
     if (widget.snapshots.isEmpty) return const [];
     final useBest = widget.metricMode == PriceMetricMode.best;
-    final bucketSec = _interval.bucketSec;
 
     // Clean isolated spikes (like a single outlier ad jumping to 12.00)
     final cleanBuy = ChartSeriesProcessor.cleanSeries(
@@ -359,90 +367,36 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
       ],
       filterOutliers: true,
     );
-    final buyMap = <int, double>{for (final p in cleanBuy) p.timeSec: p.value};
-    final sellMap = <int, double>{for (final p in cleanSell) p.timeSec: p.value};
+    final buyBars = ChartSeriesProcessor.buildOhlcBuckets(
+      cleanBuy,
+      _interval.bucketSec,
+      calendarUnit: _interval.calendarUnit,
+    );
+    final sellBars = ChartSeriesProcessor.buildOhlcBuckets(
+      cleanSell,
+      _interval.bucketSec,
+      calendarUnit: _interval.calendarUnit,
+    );
+    if (buyBars.isEmpty) return const [];
 
-    final buckets = <int, ({List<double> b, List<double> s})>{};
-    double lastB = cleanBuy.isNotEmpty ? cleanBuy.first.value : 0.0;
-    double lastS = cleanSell.isNotEmpty ? cleanSell.first.value : 0.0;
+    final sellByTime = <int, OhlcBar>{for (final b in sellBars) b.timeSec: b};
+    OhlcBar? lastSell = sellBars.isNotEmpty ? sellBars.first : null;
 
-    for (final snap in widget.snapshots) {
-      final rawSec = snap.timestampUtc.millisecondsSinceEpoch ~/ 1000;
-      final bv = buyMap[rawSec];
-      final sv = sellMap[rawSec];
-      if (bv == null && sv == null) continue;
-      if (bv != null) lastB = bv;
-      if (sv != null) lastS = sv;
-      final b = (rawSec ~/ bucketSec) * bucketSec;
-      final entry = buckets.putIfAbsent(b, () => (b: <double>[], s: <double>[]));
-      entry.b.add(lastB);
-      entry.s.add(lastS);
-    }
-
-    final sortedBucketTimes = buckets.keys.toList()..sort();
-    if (sortedBucketTimes.isEmpty) return const [];
-
-    const maxBars = 1500;
-    final firstBucket = sortedBucketTimes.first;
-    final lastBucket = sortedBucketTimes.last;
-    final minAllowedBucket = lastBucket - ((maxBars - 1) * bucketSec);
-    final windowStart =
-        firstBucket > minAllowedBucket ? firstBucket : minAllowedBucket;
-
-    double? prevBuyClose;
-    double? prevSellClose;
-    for (final bt in sortedBucketTimes) {
-      if (bt < windowStart) {
-        final pair = buckets[bt]!;
-        prevBuyClose = pair.b.last;
-        prevSellClose = pair.s.last;
-      } else {
-        break;
-      }
-    }
-
-    final out = <Map<String, dynamic>>[];
-    for (var t = windowStart; t <= lastBucket; t += bucketSec) {
-      final pair = buckets[t];
-      if (pair != null && pair.b.isNotEmpty && pair.s.isNotEmpty) {
-        final bo = prevBuyClose ?? pair.b.first;
-        final bc = pair.b.last;
-        final bh = math.max(bo, pair.b.reduce(math.max));
-        final bl = math.min(bo, pair.b.reduce(math.min));
-        prevBuyClose = bc;
-
-        final so = prevSellClose ?? pair.s.first;
-        final sc = pair.s.last;
-        final sh = math.max(so, pair.s.reduce(math.max));
-        final sl = math.min(so, pair.s.reduce(math.min));
-        prevSellClose = sc;
-
-        out.add({
-          't': t,
-          'bo': bo,
-          'bh': bh,
-          'bl': bl,
-          'bc': bc,
-          'so': so,
-          'sh': sh,
-          'sl': sl,
-          'sc': sc,
-        });
-      } else if (prevBuyClose != null && prevSellClose != null) {
-        out.add({
-          't': t,
-          'bo': prevBuyClose,
-          'bh': prevBuyClose,
-          'bl': prevBuyClose,
-          'bc': prevBuyClose,
-          'so': prevSellClose,
-          'sh': prevSellClose,
-          'sl': prevSellClose,
-          'sc': prevSellClose,
-        });
-      }
-    }
-    return out;
+    return buyBars.map((b) {
+      final s = sellByTime[b.timeSec] ?? lastSell ?? b;
+      lastSell = s;
+      return {
+        't': b.timeSec,
+        'bo': b.open,
+        'bh': b.high,
+        'bl': b.low,
+        'bc': b.close,
+        'so': s.open,
+        'sh': s.high,
+        'sl': s.low,
+        'sc': s.close,
+      };
+    }).toList();
   }
 
   Future<void> _pushDataToChart({bool autoFit = false}) async {

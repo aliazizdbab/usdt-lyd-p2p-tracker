@@ -2,7 +2,7 @@ name: Collect Binance P2P USDT/LYD History
 
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -38,8 +38,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Fetch 1-minute Binance P2P snapshots (10 min loop)
-        run: python3 scripts/collect_p2p.py --root /tmp/history-branch --loop-minutes 10 --interval-seconds 60
+      - name: Fetch 1-minute Binance P2P snapshots (6 min overlapping loop)
+        run: python3 scripts/collect_p2p.py --root /tmp/history-branch --loop-minutes 6 --interval-seconds 60
 
       - name: Push updated archive (index.json, history.json, months/)
         run: |

@@ -684,6 +684,7 @@ class _CustomizeCompareSheetState extends State<_CustomizeCompareSheet> {
                           children: [
                             for (final src in <String?>[
                               null,
+                              PriceSeriesKey.notifLiveSource,
                               PriceSeriesKey.lydollarSource,
                               PriceSeriesKey.almashhadSource,
                               PriceSeriesKey.dollar2daySource,

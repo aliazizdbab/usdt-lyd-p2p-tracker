@@ -745,4 +745,15 @@ class AppStrings {
   String get styleCandles => isArabic ? 'شموع' : 'Candles';
   String get styleLineArea => isArabic ? 'مساحة' : 'Area';
   String get save => isArabic ? 'حفظ' : 'Save';
+
+  // Live Android Notification Price Listener
+  String get notifCaptureTitle => isArabic
+      ? 'التقاط الأسعار من الإشعارات لحظياً'
+      : 'Live Notification Price Capture';
+  String get notifCaptureSubtitle => isArabic
+      ? 'يسجل أسعار الدولار كاش وصك من إشعارات الشاشة أو تيليجرام تلقائياً في شارت الدقيقة و5 دقائق'
+      : 'Auto-records cash/check USD alerts from Alshasha or Telegram into 1m/5m charts';
+  String get notifPermGranted => isArabic ? 'مفعّل ويعمل بالخلفية' : 'Active in background';
+  String get notifPermNeeded => isArabic ? 'غير مفعّل — اضغط لمنح الإذن' : 'Disabled — tap to enable';
+  String get openNotifSettingsBtn => isArabic ? 'إعدادات الإذن' : 'Enable';
 }

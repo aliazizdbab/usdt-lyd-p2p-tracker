@@ -100,5 +100,42 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        val notifChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            PriceNotificationListenerService.CHANNEL_NAME
+        )
+        PriceNotificationListenerService.onLiveNotification = { payload ->
+            runOnUiThread {
+                try {
+                    notifChannel.invokeMethod("onPriceNotification", payload)
+                } catch (_: Exception) {
+                    PriceNotificationListenerService.enqueue(applicationContext, payload)
+                }
+            }
+        }
+        notifChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "isPermissionGranted" -> {
+                    result.success(
+                        PriceNotificationListenerService.isPermissionGranted(applicationContext)
+                    )
+                }
+                "openPermissionSettings" -> {
+                    PriceNotificationListenerService.openPermissionSettings(applicationContext)
+                    result.success(true)
+                }
+                "consumeBufferedNotifications" -> {
+                    val items = PriceNotificationListenerService.consumeBuffered(applicationContext)
+                    result.success(items)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        PriceNotificationListenerService.onLiveNotification = null
+        super.onDestroy()
     }
 }

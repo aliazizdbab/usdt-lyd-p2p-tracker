@@ -153,6 +153,7 @@ class _CustomChartBuilderSheetState extends State<CustomChartBuilderSheet> {
 
     final sourceTabs = <String>[
       PriceSeriesKey.binanceP2pSource,
+      PriceSeriesKey.notifLiveSource,
       PriceSeriesKey.lydollarSource,
       PriceSeriesKey.almashhadSource,
       PriceSeriesKey.dollar2daySource,

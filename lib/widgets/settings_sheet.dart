@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/app_settings.dart';
+import '../services/notification_price_parser.dart';
 import '../services/timezone_service.dart';
 import '../theme/app_theme.dart';
 import 'timezone_picker_sheet.dart';
@@ -28,14 +29,38 @@ class SettingsSheet extends StatefulWidget {
   State<SettingsSheet> createState() => _SettingsSheetState();
 }
 
-class _SettingsSheetState extends State<SettingsSheet> {
+class _SettingsSheetState extends State<SettingsSheet>
+    with WidgetsBindingObserver {
   late AppSettings _draft;
   bool _checkingUpdate = false;
+  bool _notifListenerGranted = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _draft = widget.settings;
+    _refreshNotifPermission();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshNotifPermission();
+    }
+  }
+
+  Future<void> _refreshNotifPermission() async {
+    final granted = await NotificationPriceBridge.isPermissionGranted();
+    if (mounted) {
+      setState(() => _notifListenerGranted = granted);
+    }
   }
 
   void _update(AppSettings next) {
@@ -209,6 +234,47 @@ class _SettingsSheetState extends State<SettingsSheet> {
                     AppTimezone.setActive(picked);
                     _update(_draft.copyWith(timezoneId: picked));
                   }
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  _notifListenerGranted
+                      ? Icons.notifications_active_rounded
+                      : Icons.notifications_off_outlined,
+                  color: _notifListenerGranted
+                      ? AppColors.buyGreen
+                      : AppColors.binanceGold,
+                  size: 20,
+                ),
+                title: Text(
+                  s.notifCaptureTitle,
+                  style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+                ),
+                subtitle: Text(
+                  '${_notifListenerGranted ? s.notifPermGranted : s.notifPermNeeded}\n${s.notifCaptureSubtitle}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: _notifListenerGranted
+                        ? AppColors.buyGreen
+                        : AppColors.textMuted,
+                  ),
+                ),
+                trailing: TextButton(
+                  onPressed: () async {
+                    await NotificationPriceBridge.openPermissionSettings();
+                  },
+                  child: Text(
+                    s.openNotifSettingsBtn,
+                    style: const TextStyle(
+                      color: AppColors.binanceGold,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                onTap: () async {
+                  await NotificationPriceBridge.openPermissionSettings();
                 },
               ),
               SwitchListTile(
