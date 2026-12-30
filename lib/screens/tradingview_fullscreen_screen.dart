@@ -97,7 +97,10 @@ class _TradingViewFullscreenScreenState
 
   Future<void> _changeTimeframe(TimeframeFilter tf) async {
     setState(() => _timeframe = tf);
-    final rows = await DatabaseService.instance.getSnapshots(timeframe: tf);
+    final rows = await DatabaseService.instance.getSnapshots(
+      timeframe: tf,
+      maxPoints: null,
+    );
     if (mounted) {
       setState(() => _snapshots = rows);
     }

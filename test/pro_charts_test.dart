@@ -125,6 +125,37 @@ void main() {
       final html = buildProTradingViewHtml('');
       expect(html, contains('walletAvgBuy'));
       expect(html, contains('walletAvgAutoscale'));
+      expect(html, contains('minBarSpacing: 0.5'));
+      expect(html, contains('defaultVisibleBars'));
+      expect(html, contains('setVisibleLogicalRange'));
+    });
+
+    test('buildOhlcBuckets connects 1-tick buckets via prevClose and aggregates multi-tick buckets', () {
+      final ticks = [
+        const TimedValue(timeSec: 300, value: 11.10),
+        const TimedValue(timeSec: 600, value: 11.25),
+        const TimedValue(timeSec: 900, value: 11.18),
+        const TimedValue(timeSec: 960, value: 11.30),
+        const TimedValue(timeSec: 1020, value: 11.20),
+      ];
+      final bars = ChartSeriesProcessor.buildOhlcBuckets(ticks, 300);
+      expect(bars.length, 3);
+
+      // Bar 0: single tick at 300
+      expect(bars[0].open, 11.10);
+      expect(bars[0].close, 11.10);
+
+      // Bar 1: single tick at 600 -> open connects from prevClose (11.10), real bullish body!
+      expect(bars[1].open, 11.10);
+      expect(bars[1].high, 11.25);
+      expect(bars[1].low, 11.10);
+      expect(bars[1].close, 11.25);
+
+      // Bar 2: 3 ticks at 900..1020 -> open=11.25, high=11.30, low=11.18, close=11.20
+      expect(bars[2].open, 11.25);
+      expect(bars[2].high, 11.30);
+      expect(bars[2].low, 11.18);
+      expect(bars[2].close, 11.20);
     });
   });
 }

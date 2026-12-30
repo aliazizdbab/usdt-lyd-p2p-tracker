@@ -260,7 +260,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       _db.getLatestSnapshot(),
       _db.getSnapshots(timeframe: _buyTimeframe),
       _db.getSnapshots(timeframe: _sellTimeframe),
-      _db.getSnapshots(timeframe: _tvTimeframe),
+      _db.getSnapshots(timeframe: _tvTimeframe, maxPoints: null),
       _db.getRecentSnapshots(limit: 20),
       _db.getCount(),
       _db.getTransactions(),
@@ -941,7 +941,10 @@ class _DashboardScreenState extends State<DashboardScreen>
               onOpenTimezonePicker: () => unawaited(_openTimezonePicker()),
               onTimeframeChanged: (tf) async {
                 setState(() => _tvTimeframe = tf);
-                final rows = await _db.getSnapshots(timeframe: tf);
+                final rows = await _db.getSnapshots(
+                  timeframe: tf,
+                  maxPoints: null,
+                );
                 if (mounted) setState(() => _tvHistory = rows);
               },
               onMetricModeChanged: (m) => setState(() => _tvMetric = m),

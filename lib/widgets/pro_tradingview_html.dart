@@ -347,9 +347,9 @@ String buildProTradingViewHtml(String libJs) {
       borderColor: '#2A2E39',
       timeVisible: true,
       secondsVisible: false,
-      rightOffset: 8,
-      barSpacing: 9,
-      minBarSpacing: 2,
+      rightOffset: 6,
+      barSpacing: 8,
+      minBarSpacing: 0.5,
       shiftVisibleRangeOnNewBar: true,
       visible: showTimeAxis,
       tickMarkFormatter: (t, tickType) => fmtTick(t, tickType),
@@ -1237,20 +1237,48 @@ String buildProTradingViewHtml(String libJs) {
           c: cfg.side === 'sell' ? p.sc : p.bc,
         }));
         const last = pts[pts.length - 1];
-        if (cfg.style === 'candles' && cfg.side !== 'both') {
+        if (cfg.style === 'candles') {
+          const isSellPrimary = cfg.side === 'sell';
           const cs = chart.addCandlestickSeries({
             upColor: '#089981', downColor: '#F23645',
             borderUpColor: '#089981', borderDownColor: '#F23645',
             wickUpColor: '#089981', wickDownColor: '#F23645',
             autoscaleInfoProvider: walletAvgAutoscale,
           });
-          const cData = pts.map((p) => cfg.side === 'buy' ? { time: p.t, open: p.bo, high: p.bh, low: p.bl, close: p.bc } : { time: p.t, open: p.so, high: p.sh, low: p.sl, close: p.sc });
+          const cData = pts.map((p) => isSellPrimary
+            ? { time: p.t, open: p.so, high: p.sh, low: p.sl, close: p.sc }
+            : { time: p.t, open: p.bo, high: p.bh, low: p.bl, close: p.bc });
           cs.setData(cData);
-          const lv = cfg.side === 'buy' ? last.bc : last.sc;
-          mainSeriesList.push({ key: cfg.side, label: cfg.side === 'buy' ? (cfg.labels.buy || 'Buy') : (cfg.labels.sell || 'Sell'), color: cfg.side === 'buy' ? '#089981' : '#F23645', series: cs, live: lv, isPrimary: true, isCandle: true });
+          const lv = isSellPrimary ? last.sc : last.bc;
+          const pKey = isSellPrimary ? 'sell' : 'buy';
+          mainSeriesList.push({
+            key: pKey,
+            label: isSellPrimary ? (cfg.labels.sell || 'Sell') : (cfg.labels.buy || 'Buy'),
+            color: isSellPrimary ? '#F23645' : '#089981',
+            series: cs,
+            live: lv,
+            isPrimary: true,
+            isCandle: true,
+          });
           primarySeries = cs;
           primaryLive = lv;
           baseLinePts = cData.map((x) => ({ time: x.time, value: x.close }));
+
+          // When viewing Both + Candles, overlay Sell as a crisp line alongside Buy candles
+          if (cfg.side === 'both') {
+            const ss = chart.addLineSeries({ color: '#F23645', lineWidth: 1.8 });
+            const sData = pts.map((p) => ({ time: p.t, value: p.sc }));
+            ss.setData(sData);
+            mainSeriesList.push({
+              key: 'sell',
+              label: cfg.labels.sell || 'Sell',
+              color: '#F23645',
+              series: ss,
+              live: last.sc,
+              isPrimary: false,
+              isCandle: false,
+            });
+          }
         } else {
           if (cfg.side !== 'sell') {
             const bs = chart.addAreaSeries({ lineColor: '#089981', topColor: 'rgba(8,153,129,0.22)', bottomColor: 'rgba(8,153,129,0.01)', lineWidth: 2.2, autoscaleInfoProvider: walletAvgAutoscale });
@@ -1337,7 +1365,20 @@ String buildProTradingViewHtml(String libJs) {
 
     applyScaleButtons();
     if (cfg.autoFit !== false) {
-      chart.timeScale().fitContent();
+      const visBars = Number(cfg.defaultVisibleBars);
+      const totalBars = latestBars.length;
+      if (Number.isFinite(visBars) && visBars > 0 && totalBars > visBars) {
+        try {
+          chart.timeScale().setVisibleLogicalRange({
+            from: Math.max(0, totalBars - visBars),
+            to: totalBars + 3,
+          });
+        } catch (_) {
+          chart.timeScale().fitContent();
+        }
+      } else {
+        chart.timeScale().fitContent();
+      }
     }
     renderDrawings();
     updateLatestButton();

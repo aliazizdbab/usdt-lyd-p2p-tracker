@@ -63,6 +63,7 @@ class ProChartToolbar extends StatelessWidget {
     this.onToggleWalletAvgBuy,
     this.magnetEnabled = false,
     this.onToggleMagnet,
+    this.compactFullscreen = false,
   });
 
   final AppStrings strings;
@@ -82,11 +83,93 @@ class ProChartToolbar extends StatelessWidget {
   final VoidCallback? onToggleWalletAvgBuy;
   final bool magnetEnabled;
   final VoidCallback? onToggleMagnet;
+  final bool compactFullscreen;
 
   @override
   Widget build(BuildContext context) {
     final s = strings;
     final isDrawMode = activeTool != DrawingTool.none;
+
+    if (compactFullscreen) {
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            if (onToggleWalletAvgBuy != null) ...[
+              _ToggleChip(
+                label: walletAvgBuyPrice != null && walletAvgBuyPrice! > 0
+                    ? '${s.walletAvgBuyShort} ${walletAvgBuyPrice!.toStringAsFixed(2)}'
+                    : s.walletAvgBuyShort,
+                active: showWalletAvgBuy,
+                color: AppColors.buyGreen,
+                onTap: onToggleWalletAvgBuy!,
+              ),
+              const SizedBox(width: 5),
+            ],
+            _ToggleChip(
+              label: s.indEmaSma,
+              active: indicators.emaSma,
+              color: const Color(0xFF38BDF8),
+              onTap: () => onIndicatorsChanged(
+                indicators.copyWith(emaSma: !indicators.emaSma),
+              ),
+            ),
+            const SizedBox(width: 5),
+            _ToggleChip(
+              label: s.indBollinger,
+              active: indicators.boll,
+              color: const Color(0xFF38BDF8),
+              onTap: () => onIndicatorsChanged(
+                indicators.copyWith(boll: !indicators.boll),
+              ),
+            ),
+            const SizedBox(width: 5),
+            _ToggleChip(
+              label: s.indRsi,
+              active: indicators.rsi,
+              color: const Color(0xFFA855F7),
+              onTap: () => onIndicatorsChanged(
+                indicators.copyWith(rsi: !indicators.rsi),
+              ),
+            ),
+            const SizedBox(width: 5),
+            _ToggleChip(
+              label: s.indMacd,
+              active: indicators.macd,
+              color: const Color(0xFFF59E0B),
+              onTap: () => onIndicatorsChanged(
+                indicators.copyWith(macd: !indicators.macd),
+              ),
+            ),
+            const SizedBox(width: 5),
+            _ToggleChip(
+              label: s.indAutoSr,
+              active: indicators.autoSr,
+              color: AppColors.binanceGold,
+              onTap: () => onIndicatorsChanged(
+                indicators.copyWith(autoSr: !indicators.autoSr),
+              ),
+            ),
+            const SizedBox(width: 6),
+            _ToolMiniChip(
+              label: 'Fit',
+              icon: Icons.fit_screen_rounded,
+              selected: false,
+              onTap: onFit,
+            ),
+            if (lastHlinePrice != null && onHlineToAlert != null) ...[
+              const SizedBox(width: 5),
+              _ToolMiniChip(
+                label: '${s.hlineToAlertBtn} (${lastHlinePrice!.toStringAsFixed(2)})',
+                icon: Icons.notifications_active_outlined,
+                selected: true,
+                onTap: () => onHlineToAlert!(lastHlinePrice!),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
 
     final tools = <(DrawingTool, String, IconData)>[
       (DrawingTool.hline, s.toolHline, Icons.horizontal_rule_rounded),

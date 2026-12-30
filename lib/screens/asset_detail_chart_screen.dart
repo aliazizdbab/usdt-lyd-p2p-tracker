@@ -256,10 +256,10 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
         widget.summary.assetKey,
         source: widget.sourceFilter,
         timeframe: _timeframe,
-        maxPoints: 800,
+        maxPoints: null,
       ),
       if (_canCompareP2P)
-        _db.getSnapshots(timeframe: _timeframe, maxPoints: 800)
+        _db.getSnapshots(timeframe: _timeframe, maxPoints: 1200)
       else
         Future.value(const <PriceSnapshot>[]),
       AppSettings.load(),
@@ -316,33 +316,9 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
       ],
       filterOutliers: true,
     );
-    if (clean.isEmpty) return const [];
-
-    final bucketSec = _interval.bucketSec;
-    final buckets = <int, List<double>>{};
-    for (final p in clean) {
-      final b = (p.timeSec ~/ bucketSec) * bucketSec;
-      buckets.putIfAbsent(b, () => []).add(p.value);
-    }
-    final keys = buckets.keys.toList()..sort();
-    return keys.map((t) {
-      final vals = buckets[t]!;
-      final o = vals.first;
-      final h = vals.reduce(math.max);
-      final l = vals.reduce(math.min);
-      final c = vals.last;
-      return {
-        't': t,
-        'bo': o,
-        'bh': h,
-        'bl': l,
-        'bc': c,
-        'so': o,
-        'sh': h,
-        'sl': l,
-        'sc': c,
-      };
-    }).toList();
+    return ChartSeriesProcessor.buildOhlcBuckets(clean, _interval.bucketSec)
+        .map((b) => b.toSingleChartPoint())
+        .toList();
   }
 
   Future<void> _pushToTradingView({bool autoFit = false}) async {
@@ -360,6 +336,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
         'title': _fullTitle,
         'unit': widget.summary.unit,
         'intervalLabel': _interval.label,
+        'defaultVisibleBars': _interval.defaultVisibleBars,
         'isRtl': widget.strings.isArabic,
         'isFullscreen': widget.isFullscreen,
         'tzOffsetSec': AppTimezone.activeOffsetSeconds,
@@ -513,8 +490,8 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
     );
   }
 
-  Widget _buildIntervalAndStyleStrip(AppStrings s) {
-    if (_compareP2P && _canCompareP2P) return const SizedBox.shrink();
+  List<Widget> _buildIntervalAndStyleWidgets(AppStrings s) {
+    if (_compareP2P && _canCompareP2P) return const [];
     const intervals = [
       TvCandleInterval.m5,
       TvCandleInterval.m15,
@@ -523,45 +500,49 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
       TvCandleInterval.h4,
       TvCandleInterval.d1,
     ];
+    return [
+      _StudioChip(
+        label: s.styleCandles,
+        selected: _styleMode == TvStyleMode.candles,
+        color: AppColors.binanceGold,
+        onTap: () {
+          setState(() => _styleMode = TvStyleMode.candles);
+          unawaited(_pushToTradingView(autoFit: false));
+        },
+      ),
+      const SizedBox(width: 5),
+      _StudioChip(
+        label: s.styleLineArea,
+        selected: _styleMode == TvStyleMode.area,
+        color: AppColors.infoBlue,
+        onTap: () {
+          setState(() => _styleMode = TvStyleMode.area);
+          unawaited(_pushToTradingView(autoFit: false));
+        },
+      ),
+      const SizedBox(width: 10),
+      for (final iv in intervals) ...[
+        _StudioChip(
+          label: iv.label,
+          selected: _interval == iv,
+          color: const Color(0xFF2962FF),
+          onTap: () {
+            if (_interval == iv) return;
+            setState(() => _interval = iv);
+            unawaited(_pushToTradingView(autoFit: true));
+          },
+        ),
+        const SizedBox(width: 4),
+      ],
+    ];
+  }
+
+  Widget _buildIntervalAndStyleStrip(AppStrings s) {
+    final items = _buildIntervalAndStyleWidgets(s);
+    if (items.isEmpty) return const SizedBox.shrink();
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          _StudioChip(
-            label: s.styleCandles,
-            selected: _styleMode == TvStyleMode.candles,
-            color: AppColors.binanceGold,
-            onTap: () {
-              setState(() => _styleMode = TvStyleMode.candles);
-              unawaited(_pushToTradingView(autoFit: false));
-            },
-          ),
-          const SizedBox(width: 5),
-          _StudioChip(
-            label: s.styleLineArea,
-            selected: _styleMode == TvStyleMode.area,
-            color: AppColors.infoBlue,
-            onTap: () {
-              setState(() => _styleMode = TvStyleMode.area);
-              unawaited(_pushToTradingView(autoFit: false));
-            },
-          ),
-          const SizedBox(width: 10),
-          for (final iv in intervals) ...[
-            _StudioChip(
-              label: iv.label,
-              selected: _interval == iv,
-              color: const Color(0xFF2962FF),
-              onTap: () {
-                if (_interval == iv) return;
-                setState(() => _interval = iv);
-                unawaited(_pushToTradingView(autoFit: true));
-              },
-            ),
-            const SizedBox(width: 4),
-          ],
-        ],
-      ),
+      child: Row(children: items),
     );
   }
 
@@ -642,54 +623,53 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                     ),
                   ],
                   const SizedBox(width: 8),
-                  _buildIntervalAndStyleStrip(s),
-                  const SizedBox(width: 8),
-                  ProChartToolbar(
-                    strings: s,
-                    activeTool: _activeTool,
-                    indicators: _indicators,
-                    hasDrawings: _drawings.isNotEmpty,
-                    lastHlinePrice: null,
-                    showWalletAvgBuy: _canCompareP2P && _showWalletAvgBuy,
-                    walletAvgBuyPrice:
-                        _canCompareP2P ? _walletAvgBuyPrice : null,
-                    onToggleWalletAvgBuy:
-                        _canCompareP2P ? _toggleWalletAvgBuy : null,
-                    magnetEnabled: _magnetEnabled,
-                    onToggleMagnet: () {
-                      setState(() => _magnetEnabled = !_magnetEnabled);
-                      unawaited(
-                        _tvController.runJavaScript(
-                          'window.setProMagnet($_magnetEnabled);',
-                        ),
-                      );
-                    },
-                    onToolChanged: (tool) {
-                      setState(() => _activeTool = tool);
-                      unawaited(
-                        _tvController.runJavaScript(
-                          "window.setProTool('${tool.name}');",
-                        ),
-                      );
-                    },
-                    onIndicatorsChanged: (next) {
-                      setState(() => _indicators = next);
-                      unawaited(_pushToTradingView(autoFit: false));
-                    },
-                    onUndo: () async {
-                      if (_drawings.isEmpty || _drawings.last.id == null) return;
-                      await _db.deleteChartDrawing(_drawings.last.id!);
-                      await _loadDrawings();
-                    },
-                    onClear: () async {
-                      await _db.clearChartDrawings(_chartKey);
-                      await _loadDrawings();
-                    },
-                    onFit: () => unawaited(
-                      _tvController.runJavaScript('window.fitProChart();'),
-                    ),
-                  ),
+                  ..._buildIntervalAndStyleWidgets(s),
                 ],
+              ),
+            ),
+            const SizedBox(height: 5),
+            ProChartToolbar(
+              strings: s,
+              compactFullscreen: true,
+              activeTool: _activeTool,
+              indicators: _indicators,
+              hasDrawings: _drawings.isNotEmpty,
+              lastHlinePrice: null,
+              showWalletAvgBuy: _canCompareP2P && _showWalletAvgBuy,
+              walletAvgBuyPrice: _canCompareP2P ? _walletAvgBuyPrice : null,
+              onToggleWalletAvgBuy: _canCompareP2P ? _toggleWalletAvgBuy : null,
+              magnetEnabled: _magnetEnabled,
+              onToggleMagnet: () {
+                setState(() => _magnetEnabled = !_magnetEnabled);
+                unawaited(
+                  _tvController.runJavaScript(
+                    'window.setProMagnet($_magnetEnabled);',
+                  ),
+                );
+              },
+              onToolChanged: (tool) {
+                setState(() => _activeTool = tool);
+                unawaited(
+                  _tvController.runJavaScript(
+                    "window.setProTool('${tool.name}');",
+                  ),
+                );
+              },
+              onIndicatorsChanged: (next) {
+                setState(() => _indicators = next);
+                unawaited(_pushToTradingView(autoFit: false));
+              },
+              onUndo: () async {
+                if (_drawings.isEmpty || _drawings.last.id == null) return;
+                await _db.deleteChartDrawing(_drawings.last.id!);
+                await _loadDrawings();
+              },
+              onClear: () async {
+                await _db.clearChartDrawings(_chartKey);
+                await _loadDrawings();
+              },
+              onFit: () => unawaited(
+                _tvController.runJavaScript('window.fitProChart();'),
               ),
             ),
             const SizedBox(height: 6),

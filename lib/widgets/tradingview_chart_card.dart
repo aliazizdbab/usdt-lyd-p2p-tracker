@@ -47,6 +47,16 @@ enum TvCandleInterval {
         TvCandleInterval.h4 => TimeframeFilter.all,
         TvCandleInterval.d1 => TimeframeFilter.all,
       };
+
+  int get defaultVisibleBars => switch (this) {
+        TvCandleInterval.m1 => 45,
+        TvCandleInterval.m5 => 55,
+        TvCandleInterval.m15 => 65,
+        TvCandleInterval.m30 => 75,
+        TvCandleInterval.h1 => 90,
+        TvCandleInterval.h4 => 110,
+        TvCandleInterval.d1 => 140,
+      };
 }
 
 class TradingViewChartCard extends StatefulWidget {
@@ -124,6 +134,7 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
 
   bool _pageReady = false;
   bool _loadingHtml = true;
+  bool _pendingAutoFit = false;
 
   @override
   void initState() {
@@ -172,7 +183,12 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
         oldWidget.timeframe != widget.timeframe ||
         oldWidget.metricMode != widget.metricMode ||
         oldWidget.strings.isArabic != widget.strings.isArabic) {
-      _pushDataToChart(autoFit: oldWidget.timeframe != widget.timeframe);
+      final shouldFit =
+          oldWidget.timeframe != widget.timeframe || _pendingAutoFit;
+      if (oldWidget.snapshots != widget.snapshots) {
+        _pendingAutoFit = false;
+      }
+      _pushDataToChart(autoFit: shouldFit);
     } else if (oldWidget.showWalletAvgBuy != widget.showWalletAvgBuy ||
         oldWidget.walletAvgBuyPrice != widget.walletAvgBuyPrice ||
         oldWidget.tzOffsetSeconds != widget.tzOffsetSeconds ||
@@ -363,19 +379,36 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
       entry.s.add(lastS);
     }
 
-    final keys = buckets.keys.toList()..sort();
+    var keys = buckets.keys.toList()..sort();
+    if (keys.length > 2500) {
+      keys = keys.sublist(keys.length - 2500);
+    }
+    double? prevBuyClose;
+    double? prevSellClose;
     return keys.map((t) {
       final pair = buckets[t]!;
+      final bo = prevBuyClose ?? pair.b.first;
+      final bc = pair.b.last;
+      final bh = math.max(bo, pair.b.reduce(math.max));
+      final bl = math.min(bo, pair.b.reduce(math.min));
+      prevBuyClose = bc;
+
+      final so = prevSellClose ?? pair.s.first;
+      final sc = pair.s.last;
+      final sh = math.max(so, pair.s.reduce(math.max));
+      final sl = math.min(so, pair.s.reduce(math.min));
+      prevSellClose = sc;
+
       return {
         't': t,
-        'bo': pair.b.first,
-        'bh': pair.b.reduce(math.max),
-        'bl': pair.b.reduce(math.min),
-        'bc': pair.b.last,
-        'so': pair.s.first,
-        'sh': pair.s.reduce(math.max),
-        'sl': pair.s.reduce(math.min),
-        'sc': pair.s.last,
+        'bo': bo,
+        'bh': bh,
+        'bl': bl,
+        'bc': bc,
+        'so': so,
+        'sh': sh,
+        'sl': sl,
+        'sc': sc,
       };
     }).toList();
   }
@@ -389,6 +422,7 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
       'title': 'USDT/LYD • Binance P2P',
       'unit': widget.strings.lyd,
       'intervalLabel': _interval.label,
+      'defaultVisibleBars': _interval.defaultVisibleBars,
       'tzOffsetSec': widget.tzOffsetSeconds ?? AppTimezone.activeOffsetSeconds,
       'tzLabel': widget.tzLabel ?? AppTimezone.utcOffsetLabel(),
       'side': _sideMode.name,
@@ -489,13 +523,8 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
                 selected: _styleMode == TvStyleMode.candles,
                 color: AppColors.infoBlue,
                 onTap: () {
-                  setState(() {
-                    _styleMode = TvStyleMode.candles;
-                    if (_sideMode == TvSideMode.both) {
-                      _sideMode = TvSideMode.buy;
-                    }
-                  });
-                  _pushDataToChart();
+                  setState(() => _styleMode = TvStyleMode.candles);
+                  _pushDataToChart(autoFit: false);
                 },
               ),
               const SizedBox(width: 5),
@@ -534,6 +563,7 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
                     setState(() => _interval = iv);
                     final targetTf = iv.recommendedLookback;
                     if (widget.timeframe != targetTf) {
+                      _pendingAutoFit = true;
                       widget.onTimeframeChanged(targetTf);
                     }
                     _pushDataToChart(autoFit: true);
@@ -574,6 +604,7 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
         const SizedBox(height: 6),
         ProChartToolbar(
           strings: s,
+          compactFullscreen: widget.isFullscreen,
           activeTool: _activeTool,
           indicators: _indicators,
           hasDrawings: _drawings.isNotEmpty,

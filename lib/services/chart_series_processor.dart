@@ -6,6 +6,34 @@ class TimedValue {
   final double value;
 }
 
+class OhlcBar {
+  const OhlcBar({
+    required this.timeSec,
+    required this.open,
+    required this.high,
+    required this.low,
+    required this.close,
+  });
+
+  final int timeSec;
+  final double open;
+  final double high;
+  final double low;
+  final double close;
+
+  Map<String, dynamic> toSingleChartPoint() => {
+        't': timeSec,
+        'bo': open,
+        'bh': high,
+        'bl': low,
+        'bc': close,
+        'so': open,
+        'sh': high,
+        'sl': low,
+        'sc': close,
+      };
+}
+
 class ProcessedSeries {
   const ProcessedSeries({
     required this.key,
@@ -225,6 +253,52 @@ class ChartSeriesProcessor {
     });
 
     return result;
+  }
+
+  /// Buckets cleaned time-series ticks into OHLC bars where each bar's `open`
+  /// seamlessly connects from the prior bar's `close` so even 1-tick buckets
+  /// (such as 1m/5m/15m on low-frequency feeds) form real candlestick bodies
+  /// instead of zero-height flat dashes.
+  static List<OhlcBar> buildOhlcBuckets(
+    List<TimedValue> clean,
+    int bucketSec, {
+    int maxBars = 2500,
+  }) {
+    if (clean.isEmpty || bucketSec <= 0) return const [];
+    final buckets = <int, List<double>>{};
+    for (final p in clean) {
+      final b = (p.timeSec ~/ bucketSec) * bucketSec;
+      buckets.putIfAbsent(b, () => []).add(p.value);
+    }
+    var times = buckets.keys.toList()..sort();
+    if (times.length > maxBars) {
+      times = times.sublist(times.length - maxBars);
+    }
+
+    final bars = <OhlcBar>[];
+    double? prevClose;
+    for (final t in times) {
+      final vals = buckets[t]!;
+      final open = prevClose ?? vals.first;
+      final close = vals.last;
+      var high = open;
+      var low = open;
+      for (final v in vals) {
+        if (v > high) high = v;
+        if (v < low) low = v;
+      }
+      bars.add(
+        OhlcBar(
+          timeSec: t,
+          open: open,
+          high: high,
+          low: low,
+          close: close,
+        ),
+      );
+      prevClose = close;
+    }
+    return bars;
   }
 
   /// Exact difference and percentage gap between crosshair cursor value and live price.
