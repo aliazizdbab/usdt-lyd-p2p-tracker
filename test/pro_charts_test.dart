@@ -157,5 +157,50 @@ void main() {
       expect(bars[2].low, 11.18);
       expect(bars[2].close, 11.20);
     });
+
+    test('buildOhlcBuckets fills exact 5m contiguous grid across a 25-minute gap', () {
+      final ticks = [
+        const TimedValue(timeSec: 300, value: 11.05),
+        const TimedValue(timeSec: 1800, value: 11.00), // 25 minutes later
+      ];
+      final bars = ChartSeriesProcessor.buildOhlcBuckets(ticks, 300);
+
+      // Must produce 6 exact 5-minute bars: 300, 600, 900, 1200, 1500, 1800
+      expect(bars.length, 6);
+      for (var i = 1; i < bars.length; i++) {
+        expect(bars[i].timeSec - bars[i - 1].timeSec, 300);
+      }
+
+      // Quiet intermediate 5m slots are flat doji bars at 11.05
+      for (var i = 1; i < 5; i++) {
+        expect(bars[i].open, 11.05);
+        expect(bars[i].close, 11.05);
+        expect(bars[i].high, 11.05);
+        expect(bars[i].low, 11.05);
+      }
+
+      // Final 5m candle at 1800 opens at 11.05 and drops cleanly to 11.00
+      expect(bars.last.timeSec, 1800);
+      expect(bars.last.open, 11.05);
+      expect(bars.last.close, 11.00);
+    });
+
+    test('buildOhlcBuckets respects maxBars cap and seeds prevClose before window', () {
+      final ticks = [
+        const TimedValue(timeSec: 0, value: 10.50),
+        const TimedValue(timeSec: 30000, value: 11.00), // 100 bars later on 5m
+      ];
+      final bars = ChartSeriesProcessor.buildOhlcBuckets(
+        ticks,
+        300,
+        maxBars: 10,
+      );
+      expect(bars.length, 10);
+      expect(bars.first.timeSec, 30000 - 9 * 300);
+      expect(bars.first.open, 10.50);
+      expect(bars.last.timeSec, 30000);
+      expect(bars.last.open, 10.50);
+      expect(bars.last.close, 11.00);
+    });
   });
 }

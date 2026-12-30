@@ -255,14 +255,19 @@ class ChartSeriesProcessor {
     return result;
   }
 
-  /// Buckets cleaned time-series ticks into OHLC bars where each bar's `open`
-  /// seamlessly connects from the prior bar's `close` so even 1-tick buckets
-  /// (such as 1m/5m/15m on low-frequency feeds) form real candlestick bodies
-  /// instead of zero-height flat dashes.
+  /// Buckets cleaned time-series ticks into a **strictly uniform contiguous**
+  /// OHLC time grid where every consecutive bar is separated by exactly
+  /// [bucketSec] seconds (e.g., 300s on 5m, 900s on 15m, 3600s on 1H).
+  ///
+  /// - Quiet intervals without new ticks are carried forward as flat doji bars
+  ///   (`O = H = L = C = prevClose`) just like TradingView, so a 5m candle
+  ///   always represents exactly 5 minutes (never 25m or 2h).
+  /// - Active buckets connect `open = prevClose` so single-tick changes draw
+  ///   crisp bullish/bearish bodies instead of zero-height dashes.
   static List<OhlcBar> buildOhlcBuckets(
     List<TimedValue> clean,
     int bucketSec, {
-    int maxBars = 2500,
+    int maxBars = 1500,
   }) {
     if (clean.isEmpty || bucketSec <= 0) return const [];
     final buckets = <int, List<double>>{};
@@ -270,33 +275,58 @@ class ChartSeriesProcessor {
       final b = (p.timeSec ~/ bucketSec) * bucketSec;
       buckets.putIfAbsent(b, () => []).add(p.value);
     }
-    var times = buckets.keys.toList()..sort();
-    if (times.length > maxBars) {
-      times = times.sublist(times.length - maxBars);
+    final sortedBucketTimes = buckets.keys.toList()..sort();
+    if (sortedBucketTimes.isEmpty) return const [];
+
+    final firstBucket = sortedBucketTimes.first;
+    final lastBucket = sortedBucketTimes.last;
+    final minAllowedBucket = lastBucket - ((math.max(1, maxBars) - 1) * bucketSec);
+    final windowStart =
+        firstBucket > minAllowedBucket ? firstBucket : minAllowedBucket;
+
+    // Seed prevClose with the last known price strictly before windowStart.
+    double? prevClose;
+    for (final bt in sortedBucketTimes) {
+      if (bt < windowStart) {
+        prevClose = buckets[bt]!.last;
+      } else {
+        break;
+      }
     }
 
     final bars = <OhlcBar>[];
-    double? prevClose;
-    for (final t in times) {
-      final vals = buckets[t]!;
-      final open = prevClose ?? vals.first;
-      final close = vals.last;
-      var high = open;
-      var low = open;
-      for (final v in vals) {
-        if (v > high) high = v;
-        if (v < low) low = v;
+    for (var t = windowStart; t <= lastBucket; t += bucketSec) {
+      final vals = buckets[t];
+      if (vals != null && vals.isNotEmpty) {
+        final open = prevClose ?? vals.first;
+        final close = vals.last;
+        var high = open;
+        var low = open;
+        for (final v in vals) {
+          if (v > high) high = v;
+          if (v < low) low = v;
+        }
+        bars.add(
+          OhlcBar(
+            timeSec: t,
+            open: open,
+            high: high,
+            low: low,
+            close: close,
+          ),
+        );
+        prevClose = close;
+      } else if (prevClose != null) {
+        bars.add(
+          OhlcBar(
+            timeSec: t,
+            open: prevClose,
+            high: prevClose,
+            low: prevClose,
+            close: prevClose,
+          ),
+        );
       }
-      bars.add(
-        OhlcBar(
-          timeSec: t,
-          open: open,
-          high: high,
-          low: low,
-          close: close,
-        ),
-      );
-      prevClose = close;
     }
     return bars;
   }

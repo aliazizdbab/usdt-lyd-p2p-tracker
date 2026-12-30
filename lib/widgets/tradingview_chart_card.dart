@@ -49,13 +49,13 @@ enum TvCandleInterval {
       };
 
   int get defaultVisibleBars => switch (this) {
-        TvCandleInterval.m1 => 45,
-        TvCandleInterval.m5 => 55,
-        TvCandleInterval.m15 => 65,
-        TvCandleInterval.m30 => 75,
-        TvCandleInterval.h1 => 90,
-        TvCandleInterval.h4 => 110,
-        TvCandleInterval.d1 => 140,
+        TvCandleInterval.m1 => 60,
+        TvCandleInterval.m5 => 72,
+        TvCandleInterval.m15 => 80,
+        TvCandleInterval.m30 => 84,
+        TvCandleInterval.h1 => 96,
+        TvCandleInterval.h4 => 108,
+        TvCandleInterval.d1 => 120,
       };
 }
 
@@ -379,38 +379,70 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
       entry.s.add(lastS);
     }
 
-    var keys = buckets.keys.toList()..sort();
-    if (keys.length > 2500) {
-      keys = keys.sublist(keys.length - 2500);
-    }
+    final sortedBucketTimes = buckets.keys.toList()..sort();
+    if (sortedBucketTimes.isEmpty) return const [];
+
+    const maxBars = 1500;
+    final firstBucket = sortedBucketTimes.first;
+    final lastBucket = sortedBucketTimes.last;
+    final minAllowedBucket = lastBucket - ((maxBars - 1) * bucketSec);
+    final windowStart =
+        firstBucket > minAllowedBucket ? firstBucket : minAllowedBucket;
+
     double? prevBuyClose;
     double? prevSellClose;
-    return keys.map((t) {
-      final pair = buckets[t]!;
-      final bo = prevBuyClose ?? pair.b.first;
-      final bc = pair.b.last;
-      final bh = math.max(bo, pair.b.reduce(math.max));
-      final bl = math.min(bo, pair.b.reduce(math.min));
-      prevBuyClose = bc;
+    for (final bt in sortedBucketTimes) {
+      if (bt < windowStart) {
+        final pair = buckets[bt]!;
+        prevBuyClose = pair.b.last;
+        prevSellClose = pair.s.last;
+      } else {
+        break;
+      }
+    }
 
-      final so = prevSellClose ?? pair.s.first;
-      final sc = pair.s.last;
-      final sh = math.max(so, pair.s.reduce(math.max));
-      final sl = math.min(so, pair.s.reduce(math.min));
-      prevSellClose = sc;
+    final out = <Map<String, dynamic>>[];
+    for (var t = windowStart; t <= lastBucket; t += bucketSec) {
+      final pair = buckets[t];
+      if (pair != null && pair.b.isNotEmpty && pair.s.isNotEmpty) {
+        final bo = prevBuyClose ?? pair.b.first;
+        final bc = pair.b.last;
+        final bh = math.max(bo, pair.b.reduce(math.max));
+        final bl = math.min(bo, pair.b.reduce(math.min));
+        prevBuyClose = bc;
 
-      return {
-        't': t,
-        'bo': bo,
-        'bh': bh,
-        'bl': bl,
-        'bc': bc,
-        'so': so,
-        'sh': sh,
-        'sl': sl,
-        'sc': sc,
-      };
-    }).toList();
+        final so = prevSellClose ?? pair.s.first;
+        final sc = pair.s.last;
+        final sh = math.max(so, pair.s.reduce(math.max));
+        final sl = math.min(so, pair.s.reduce(math.min));
+        prevSellClose = sc;
+
+        out.add({
+          't': t,
+          'bo': bo,
+          'bh': bh,
+          'bl': bl,
+          'bc': bc,
+          'so': so,
+          'sh': sh,
+          'sl': sl,
+          'sc': sc,
+        });
+      } else if (prevBuyClose != null && prevSellClose != null) {
+        out.add({
+          't': t,
+          'bo': prevBuyClose,
+          'bh': prevBuyClose,
+          'bl': prevBuyClose,
+          'bc': prevBuyClose,
+          'so': prevSellClose,
+          'sh': prevSellClose,
+          'sl': prevSellClose,
+          'sc': prevSellClose,
+        });
+      }
+    }
+    return out;
   }
 
   Future<void> _pushDataToChart({bool autoFit = false}) async {
