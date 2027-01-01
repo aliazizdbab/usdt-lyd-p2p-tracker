@@ -9,6 +9,10 @@ on:
         description: 'Optional ISO start date for deep backfill (e.g. 2020-01-01)'
         required: false
         default: ''
+      dollar2day_range:
+        description: 'Optional Dollar2Day API history range (7d, 30d, 90d, 1y, all) if DOLLAR2DAY_WIDGET_KEY secret is set'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -20,7 +24,7 @@ concurrency:
 jobs:
   collect-lydollar:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 45
     steps:
       - name: Checkout main (collector script)
         uses: actions/checkout@v4
@@ -44,11 +48,18 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Scrape @lydollar + Dollar2Day + Almashhad (1-min cadence or 2020 backfill)
+        env:
+          DOLLAR2DAY_WIDGET_KEY: ${{ secrets.DOLLAR2DAY_WIDGET_KEY }}
+          DOLLAR2DAY_ORIGIN: ${{ secrets.DOLLAR2DAY_ORIGIN }}
         run: |
+          EXTRA_ARGS=""
+          if [ -n "${{ github.event.inputs.dollar2day_range }}" ]; then
+            EXTRA_ARGS="--dollar2day-history-range ${{ github.event.inputs.dollar2day_range }}"
+          fi
           if [ -n "${{ github.event.inputs.backfill_since }}" ]; then
-            python3 scripts/collect_lydollar.py --out /tmp/history-branch/lydollar.json --backfill-since "${{ github.event.inputs.backfill_since }}" --max-backfill-pages 1200
+            python3 scripts/collect_lydollar.py --out /tmp/history-branch/lydollar.json --backfill-since "${{ github.event.inputs.backfill_since }}" --max-backfill-pages 800 $EXTRA_ARGS
           else
-            python3 scripts/collect_lydollar.py --out /tmp/history-branch/lydollar.json --pages 1 --loop-minutes 5 --interval-seconds 60
+            python3 scripts/collect_lydollar.py --out /tmp/history-branch/lydollar.json --pages 1 --loop-minutes 5 --interval-seconds 60 $EXTRA_ARGS
           fi
 
       - name: Push updated lydollar.json

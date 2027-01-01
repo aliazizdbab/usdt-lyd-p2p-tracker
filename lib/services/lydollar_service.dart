@@ -69,7 +69,7 @@ class LydollarService {
       );
       final resp = await _client
           .get(cloudUri, headers: const {'Accept': 'application/json'})
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 30));
       if (resp.statusCode == 200) {
         final decoded = jsonDecode(resp.body);
         if (decoded is Map<String, dynamic>) {
@@ -185,8 +185,12 @@ class LydollarService {
         if (p.price < 3.0 || p.price > 30.0) return false;
         final base = baselines[p.assetKey];
         if (base != null && base.price > 0) {
-          final dev = (p.price - base.price).abs() / base.price;
-          if (dev > 0.15) return false;
+          final deltaHours =
+              p.timestampUtc.difference(base.timestampUtc).abs().inHours;
+          if (deltaHours <= 48) {
+            final dev = (p.price - base.price).abs() / base.price;
+            if (dev > 0.15) return false;
+          }
         }
       }
       return true;

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import html as html_lib
 import json
+import os
 import re
 import sys
 import time
@@ -351,7 +352,212 @@ def fetch_almashhad_recent():
     return rates, news
 
 
+DOLLAR2DAY_API_URL = "https://www.dollar2day.com/api/live-data"
+
+# Canonical mapping from Dollar2Day JSON keys to app asset metadata
+DOLLAR2DAY_ASSET_MAP = {
+    "USD": ("usd_cash", "الدولار كاش (الموازي)", "USD Cash (Parallel)", "currency", 3.0, 30.0),
+    "EUR": ("eur", "اليورو", "Euro (EUR)", "currency", 3.0, 35.0),
+    "GBP": ("gbp", "الجنيه الإسترليني", "British Pound (GBP)", "currency", 4.0, 40.0),
+    "TRY": ("try_lira", "الليرة التركية", "Turkish Lira", "currency", 0.01, 10.0),
+    "TND": ("tnd", "الدينار التونسي", "Tunisian Dinar", "currency", 0.5, 15.0),
+    "EGP": ("egp", "الجنيه المصري", "Egyptian Pound", "currency", 0.01, 10.0),
+    "SAR": ("sar", "الريال السعودي", "Saudi Riyal (SAR)", "currency", 0.5, 15.0),
+    "GOLD_18K": ("gold_18_scrap", "كسر الذهب عيار 18", "Gold 18K Scrap", "metals", 50.0, 5000.0),
+    "GOLD_21K": ("gold_21_scrap", "كسر الذهب عيار 21", "Gold 21K Scrap", "metals", 60.0, 6000.0),
+}
+
+DOLLAR2DAY_HISTORY_MAP = {
+    "usd": ("usd_cash", "الدولار كاش (الموازي)", "USD Cash (Parallel)", "currency", 3.0, 30.0),
+    "eur": ("eur", "اليورو", "Euro (EUR)", "currency", 3.0, 35.0),
+    "gbp": ("gbp", "الجنيه الإسترليني", "British Pound (GBP)", "currency", 4.0, 40.0),
+    "try": ("try_lira", "الليرة التركية", "Turkish Lira", "currency", 0.01, 10.0),
+    "tnd": ("tnd", "الدينار التونسي", "Tunisian Dinar", "currency", 0.5, 15.0),
+    "egp": ("egp", "الجنيه المصري", "Egyptian Pound", "currency", 0.01, 10.0),
+    "sar": ("sar", "الريال السعودي", "Saudi Riyal (SAR)", "currency", 0.5, 15.0),
+    "gold": ("gold_18_scrap", "كسر الذهب عيار 18", "Gold 18K Scrap", "metals", 50.0, 5000.0),
+}
+
+
+def _dollar2day_api_headers():
+    widget_key = os.environ.get("DOLLAR2DAY_WIDGET_KEY", "").strip()
+    bearer = os.environ.get("DOLLAR2DAY_API_TOKEN", "").strip()
+    origin = os.environ.get("DOLLAR2DAY_ORIGIN", "https://aliazizdbab.github.io").strip()
+    if not widget_key and not bearer:
+        return None
+    hdrs = {
+        "User-Agent": HEADERS["User-Agent"],
+        "Accept": "application/json",
+    }
+    if widget_key:
+        hdrs["X-Widget-Key"] = widget_key
+        if origin:
+            hdrs["Origin"] = origin
+            hdrs["Referer"] = origin.rstrip("/") + "/"
+    elif bearer:
+        hdrs["Authorization"] = f"Bearer {bearer}"
+    return hdrs
+
+
+def parse_dollar2day_rates_live(payload: dict):
+    rates = []
+    if not isinstance(payload, dict):
+        return rates
+    libya = (payload.get("countries") or {}).get("libya") or {}
+    raw_dt = payload.get("updated_at")
+    try:
+        dt_utc = datetime.fromisoformat(str(raw_dt).replace("Z", "+00:00")).astimezone(timezone.utc) if raw_dt else datetime.now(timezone.utc)
+    except Exception:
+        dt_utc = datetime.now(timezone.utc)
+    ts_utc = dt_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    ts_ly = (dt_utc + timedelta(hours=2)).strftime("%Y-%m-%d %H:%M:%S")
+    msg_id = 800000000 + int(dt_utc.timestamp() // 60)
+
+    parallel = libya.get("parallel") or {}
+    for code, (asset_key, ar, en, cat, lo, hi) in DOLLAR2DAY_ASSET_MAP.items():
+        entry = parallel.get(code)
+        if not isinstance(entry, dict):
+            continue
+        val = entry.get("price")
+        if val is None:
+            continue
+        try:
+            fval = float(val)
+        except (TypeError, ValueError):
+            continue
+        if lo <= fval <= hi:
+            rates.append({
+                "msg_id": msg_id,
+                "asset_key": asset_key,
+                "label_ar": ar,
+                "label_en": en,
+                "category": cat,
+                "unit": "LYD",
+                "price": round(fval, 4),
+                "timestamp_utc": ts_utc,
+                "timestamp_libya": ts_ly,
+                "source": "dollar2day",
+            })
+
+    official = libya.get("official") or {}
+    usd_off = official.get("USD")
+    if isinstance(usd_off, dict) and usd_off.get("price") is not None:
+        try:
+            oval = float(usd_off["price"])
+            if 1.0 <= oval <= 15.0:
+                rates.append({
+                    "msg_id": msg_id,
+                    "asset_key": "cbl_sell",
+                    "label_ar": "الرسمي المركزي (بيع)",
+                    "label_en": "CBL Official (Sell)",
+                    "category": "official",
+                    "unit": "LYD",
+                    "price": round(oval, 4),
+                    "timestamp_utc": ts_utc,
+                    "timestamp_libya": ts_ly,
+                    "source": "dollar2day",
+                })
+        except (TypeError, ValueError):
+            pass
+
+    return rates
+
+
+def parse_dollar2day_history(code: str, payload: dict):
+    rates = []
+    if not isinstance(payload, dict):
+        return rates
+    meta = DOLLAR2DAY_HISTORY_MAP.get(code.lower())
+    if not meta:
+        return rates
+    asset_key, ar, en, cat, lo, hi = meta
+    dates = payload.get("dates") or []
+    parallel = payload.get("parallel") or []
+    official = payload.get("official") or []
+
+    for idx, d_str in enumerate(dates):
+        try:
+            # Pin daily historical candle to 12:00 UTC (14:00 Libya)
+            dt_utc = datetime.strptime(str(d_str)[:10], "%Y-%m-%d").replace(hour=12, tzinfo=timezone.utc)
+        except Exception:
+            continue
+        ts_utc = dt_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+        ts_ly = (dt_utc + timedelta(hours=2)).strftime("%Y-%m-%d %H:%M:%S")
+        # Deterministic unique daily msg_id in 810M range (no collision with 800M minute live IDs)
+        msg_id = 810000000 + int(dt_utc.timestamp() // 86400)
+
+        if idx < len(parallel) and parallel[idx] is not None:
+            try:
+                pval = float(parallel[idx])
+                if lo <= pval <= hi:
+                    rates.append({
+                        "msg_id": msg_id,
+                        "asset_key": asset_key,
+                        "label_ar": ar,
+                        "label_en": en,
+                        "category": cat,
+                        "unit": "LYD",
+                        "price": round(pval, 4),
+                        "timestamp_utc": ts_utc,
+                        "timestamp_libya": ts_ly,
+                        "source": "dollar2day",
+                    })
+            except (TypeError, ValueError):
+                pass
+
+        if code.lower() == "usd" and idx < len(official) and official[idx] is not None:
+            try:
+                oval = float(official[idx])
+                if 1.0 <= oval <= 15.0:
+                    rates.append({
+                        "msg_id": msg_id,
+                        "asset_key": "cbl_sell",
+                        "label_ar": "الرسمي المركزي (بيع)",
+                        "label_en": "CBL Official (Sell)",
+                        "category": "official",
+                        "unit": "LYD",
+                        "price": round(oval, 4),
+                        "timestamp_utc": ts_utc,
+                        "timestamp_libya": ts_ly,
+                        "source": "dollar2day",
+                    })
+            except (TypeError, ValueError):
+                pass
+
+    return rates
+
+
+def fetch_dollar2day_api_history(range_name: str = "30d"):
+    hdrs = _dollar2day_api_headers()
+    if not hdrs:
+        return []
+    rates = []
+    for code in DOLLAR2DAY_HISTORY_MAP.keys():
+        url = f"{DOLLAR2DAY_API_URL}?file=libya-{code}-{range_name}"
+        try:
+            req = urllib.request.Request(url, headers=hdrs)
+            raw = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", errors="replace")
+            data = json.loads(raw)
+            rates.extend(parse_dollar2day_history(code, data))
+        except Exception as exc:
+            print(f"Dollar2Day API history error ({code}/{range_name}): {exc}", file=sys.stderr)
+    return rates
+
+
 def fetch_dollar2day_rates():
+    # 1. Prefer official authenticated JSON API if DOLLAR2DAY_WIDGET_KEY or DOLLAR2DAY_API_TOKEN is set.
+    hdrs = _dollar2day_api_headers()
+    if hdrs:
+        try:
+            req = urllib.request.Request(f"{DOLLAR2DAY_API_URL}?file=rates-live", headers=hdrs)
+            raw = urllib.request.urlopen(req, timeout=12).read().decode("utf-8", errors="replace")
+            api_rates = parse_dollar2day_rates_live(json.loads(raw))
+            if api_rates:
+                return api_rates
+        except Exception as exc:
+            print(f"Dollar2Day JSON API fallback to HTML: {exc}", file=sys.stderr)
+
+    # 2. Public HTML table fallback when no API key is configured.
     rates = []
     try:
         req = urllib.request.Request("https://dollar2day.com/", headers=HEADERS)
@@ -393,15 +599,15 @@ def fetch_dollar2day_rates():
                 })
 
             if "الدولار" in name:
-                add_d("usd_cash", "الدولار كاش (الموازي)", "USD Cash (Parallel)", "currency", val, 4.0, 30.0)
+                add_d("usd_cash", "الدولار كاش (الموازي)", "USD Cash (Parallel)", "currency", val, 3.0, 30.0)
                 if len(cells) >= 3:
                     mo = re.search(r"(\d+(?:\.\d+)?)", cells[2])
                     if mo:
-                        add_d("cbl_sell", "الرسمي المركزي (بيع)", "CBL Official (Sell)", "official", float(mo.group(1)), 3.0, 15.0)
+                        add_d("cbl_sell", "الرسمي المركزي (بيع)", "CBL Official (Sell)", "official", float(mo.group(1)), 1.0, 15.0)
             elif "اليورو" in name:
-                add_d("eur", "اليورو", "Euro (EUR)", "currency", val, 4.0, 35.0)
+                add_d("eur", "اليورو", "Euro (EUR)", "currency", val, 3.0, 35.0)
             elif "الإسترليني" in name or "الاسترليني" in name:
-                add_d("gbp", "الجنيه الإسترليني", "British Pound (GBP)", "currency", val, 5.0, 40.0)
+                add_d("gbp", "الجنيه الإسترليني", "British Pound (GBP)", "currency", val, 4.0, 40.0)
             elif "التونسي" in name:
                 add_d("tnd", "الدينار التونسي", "Tunisian Dinar", "currency", val, 0.5, 15.0)
             elif "السعودي" in name:
@@ -458,6 +664,8 @@ def main() -> int:
     parser.add_argument("--max-backfill-pages", type=int, default=800)
     parser.add_argument("--loop-minutes", type=int, default=0, help="Run 1-minute live polling loop for N minutes")
     parser.add_argument("--interval-seconds", type=int, default=60)
+    parser.add_argument("--import-dollar2day-bundle", default="", help="Import pre-fetched Dollar2Day JSON bundle (rates_live + history)")
+    parser.add_argument("--dollar2day-history-range", default="", help="Optional Dollar2Day API history range (7d/30d/90d/1y/all) when key is set")
     args = parser.parse_args()
 
     out_path = Path(args.out)
@@ -520,8 +728,15 @@ def main() -> int:
         for r in sec_rates:
             k = r["asset_key"]
             if k in ly_base and ly_base[k]["price"] > 0:
-                if abs(r["price"] - ly_base[k]["price"]) / ly_base[k]["price"] > 0.15:
-                    continue
+                # Only cross-check live points within 48h of the @lydollar baseline (never drop 2017-2025 history)
+                try:
+                    dt_r = datetime.fromisoformat(r["timestamp_utc"].replace("Z", "+00:00"))
+                    dt_b = datetime.fromisoformat(ly_base[k]["timestamp_utc"].replace("Z", "+00:00"))
+                    if abs((dt_r - dt_b).total_seconds()) <= 48 * 3600:
+                        if abs(r["price"] - ly_base[k]["price"]) / ly_base[k]["price"] > 0.15:
+                            continue
+                except Exception:
+                    pass
             existing_rates[(int(r["msg_id"]), k)] = r
         for n in sec_news:
             existing_news[int(n["msg_id"])] = n
@@ -529,6 +744,27 @@ def main() -> int:
         prem = compute_check_premium(existing_rates)
         if prem is not None:
             existing_rates[(int(prem["msg_id"]), prem["asset_key"])] = prem
+
+    if args.import_dollar2day_bundle:
+        bundle_path = Path(args.import_dollar2day_bundle)
+        bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
+        imported = []
+        if isinstance(bundle.get("rates_live"), dict):
+            imported.extend(parse_dollar2day_rates_live(bundle["rates_live"]))
+        hist_map = bundle.get("history") or {}
+        if isinstance(hist_map, dict):
+            for code, hpayload in hist_map.items():
+                imported.extend(parse_dollar2day_history(code, hpayload))
+        for r in imported:
+            existing_rates[(int(r["msg_id"]), r["asset_key"])] = r
+        print(f"Imported Dollar2Day bundle: {len(imported)} rate points from {bundle_path.name}", flush=True)
+
+    if args.dollar2day_history_range:
+        api_hist = fetch_dollar2day_api_history(args.dollar2day_history_range)
+        for r in api_hist:
+            existing_rates[(int(r["msg_id"]), r["asset_key"])] = r
+        if api_hist:
+            print(f"Fetched Dollar2Day API history ({args.dollar2day_history_range}): {len(api_hist)} points", flush=True)
 
     if args.backfill_since:
         ly_ids = [int(r["msg_id"]) for r in existing_rates.values() if r.get("source") == "lydollar"]
