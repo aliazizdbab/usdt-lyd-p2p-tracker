@@ -1,1 +1,1 @@
-{"pair":"USDT/LYD","source":"Binance P2P","interval_seconds":60,"updated_utc":"2026-12-31T18:50:27Z","total_count":215,"months":[{"month":"2026-12","path":"months/2026-12.json","count":215,"updated_utc":"2026-12-31T18:50:27Z"}]}
+{"pair":"USDT/LYD","source":"Binance P2P","interval_seconds":60,"updated_utc":"2027-01-01T00:01:05Z","total_count":221,"months":[{"month":"2026-12","path":"months/2026-12.json","count":219,"updated_utc":"2026-12-31T23:59:05Z"},{"month":"2027-01","path":"months/2027-01.json","count":2,"updated_utc":"2027-01-01T00:01:05Z"}]}
