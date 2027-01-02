@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -5,6 +7,7 @@ import '../models/alert_rule.dart';
 import '../models/app_settings.dart';
 import '../models/chart_drawing.dart';
 import '../models/lydollar_models.dart';
+import '../models/p2p_order_book.dart';
 import '../models/pinned_custom_chart.dart';
 import '../models/price_series_key.dart';
 import '../models/price_snapshot.dart';
@@ -25,6 +28,7 @@ class DatabaseService {
   static const String _lydollarNewsTable = 'lydollar_news';
   static const String _chartDrawingsTable = 'chart_drawings';
   static const String _pinnedChartsTable = 'pinned_charts';
+  static const String _p2pDepthTable = 'p2p_depth_snapshots';
 
   Database? _db;
 
@@ -37,7 +41,7 @@ class DatabaseService {
 
     _db = await openDatabase(
       fullPath,
-      version: 9,
+      version: 10,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE $_tableName (
@@ -63,6 +67,7 @@ class DatabaseService {
         await _createLydollarTables(db);
         await _createChartDrawingsTable(db);
         await _createPinnedChartsTable(db);
+        await _createP2pDepthTable(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -112,6 +117,9 @@ class DatabaseService {
             );
           } catch (_) {}
         }
+        if (oldVersion < 10) {
+          await _createP2pDepthTable(db);
+        }
       },
     );
     return _db!;
@@ -152,6 +160,19 @@ class DatabaseService {
     return db.update(
       _chartDrawingsTable,
       {'color_hex': colorHex},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<int> updateChartDrawingPoints(
+    int id,
+    List<ChartDrawingPoint> points,
+  ) async {
+    final db = await database;
+    return db.update(
+      _chartDrawingsTable,
+      {'points_json': jsonEncode(points.map((p) => p.toJson()).toList())},
       where: 'id = ?',
       whereArgs: [id],
     );
@@ -1002,6 +1023,70 @@ class DatabaseService {
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_chart_drawings_key ON $_chartDrawingsTable(chart_key)',
     );
+  }
+
+  // ==================== P2P ORDER BOOK DEPTH SNAPSHOTS ====================
+
+  Future<void> _createP2pDepthTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $_p2pDepthTable (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        timestamp_utc TEXT NOT NULL UNIQUE,
+        timestamp_libya TEXT NOT NULL,
+        mid_price REAL NOT NULL DEFAULT 0,
+        spread REAL NOT NULL DEFAULT 0,
+        total_buy_usdt REAL NOT NULL DEFAULT 0,
+        total_sell_usdt REAL NOT NULL DEFAULT 0,
+        filled_usdt REAL NOT NULL DEFAULT 0,
+        cancelled_usdt REAL NOT NULL DEFAULT 0,
+        payload_json TEXT NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_p2p_depth_ts ON $_p2pDepthTable(timestamp_utc)',
+    );
+  }
+
+  Future<void> upsertP2pDepthSnapshot(P2POrderBookSnapshot snap) async {
+    final db = await database;
+    await db.insert(
+      _p2pDepthTable,
+      snap.toDbMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> upsertP2pDepthSnapshots(List<P2POrderBookSnapshot> list) async {
+    if (list.isEmpty) return;
+    final db = await database;
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      for (final snap in list) {
+        batch.insert(
+          _p2pDepthTable,
+          snap.toDbMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  Future<List<P2POrderBookSnapshot>> getP2pDepthSnapshots({
+    int limit = 300,
+  }) async {
+    final db = await database;
+    final rows = await db.query(
+      _p2pDepthTable,
+      orderBy: 'timestamp_utc DESC',
+      limit: limit,
+    );
+    return rows.map(P2POrderBookSnapshot.fromDbMap).toList();
+  }
+
+  Future<P2POrderBookSnapshot?> getLatestP2pDepthSnapshot() async {
+    final list = await getP2pDepthSnapshots(limit: 1);
+    return list.isEmpty ? null : list.first;
   }
 
   Future<void> close() async {

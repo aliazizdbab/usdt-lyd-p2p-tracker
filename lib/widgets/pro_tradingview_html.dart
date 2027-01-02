@@ -105,6 +105,18 @@ String buildProTradingViewHtml(String libJs) {
     border-radius: 999px;
     cursor: pointer;
   }
+  .nudge-btn {
+    border: none;
+    background: rgba(41,98,255,0.2);
+    color: #60A5FA;
+    font-size: 9.5px;
+    font-weight: 800;
+    padding: 2px 5px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+  }
+  .nudge-btn:active { background: rgba(41,98,255,0.45); }
   .edit-close {
     border: none;
     background: transparent;
@@ -231,7 +243,11 @@ String buildProTradingViewHtml(String libJs) {
         <span class="swatch" data-col="#2962FF" style="background:#2962FF"></span>
         <span class="swatch" data-col="#089981" style="background:#089981"></span>
         <span class="swatch" data-col="#F23645" style="background:#F23645"></span>
-        <button class="edit-btn" id="draw-del-btn">✕</button>
+        <button class="nudge-btn" data-delta="-0.05">-0.05</button>
+        <button class="nudge-btn" data-delta="-0.01">-0.01</button>
+        <button class="nudge-btn" data-delta="0.01">+0.01</button>
+        <button class="nudge-btn" data-delta="0.05">+0.05</button>
+        <button class="edit-btn" id="draw-del-btn">🗑</button>
         <button class="edit-close" id="draw-close-btn">✓</button>
       </div>
       <div id="y-crosshair-tag"><span class="yct-price">--</span><span class="yct-pct">--</span></div>
@@ -448,11 +464,13 @@ String buildProTradingViewHtml(String libJs) {
     const id = selectedDrawingId;
     selectedDrawingId = null;
     drawEditBar.style.display = 'none';
+    syncEditOverlayState();
     postFlutter({ type: 'drawingDeleted', id: id });
   });
   drawCloseBtn.addEventListener('click', () => {
     selectedDrawingId = null;
     drawEditBar.style.display = 'none';
+    syncEditOverlayState();
     renderDrawings();
   });
   drawEditBar.querySelectorAll('.swatch').forEach((sw) => {
@@ -465,6 +483,44 @@ String buildProTradingViewHtml(String libJs) {
       postFlutter({ type: 'drawingUpdated', id: id, colorHex: col });
     });
   });
+  drawEditBar.querySelectorAll('.nudge-btn').forEach((nb) => {
+    nb.addEventListener('click', () => {
+      if (selectedDrawingId === null) return;
+      const delta = parseFloat(nb.getAttribute('data-delta') || '0');
+      if (!Number.isFinite(delta) || delta === 0) return;
+      const d = drawings.find((x) => x.id === selectedDrawingId);
+      if (!d || !Array.isArray(d.points)) return;
+      d.points = d.points.map((pt) => ({ t: pt.t, p: Number((pt.p + delta).toFixed(4)) }));
+      renderDrawings();
+      postFlutter({ type: 'drawingUpdated', id: d.id, points: d.points });
+    });
+  });
+
+  function applyChartTheme(th) {
+    if (!th) return;
+    const bg = th.bg || '#131722';
+    const surf = th.surface || '#1E222D';
+    const grid = th.grid || 'rgba(42,46,57,0.45)';
+    const border = th.border || '#2A2E39';
+    const text = th.text || '#9598A1';
+    document.documentElement.style.background = bg;
+    document.body.style.background = bg;
+    document.body.style.color = th.isLight ? '#0F172A' : '#D1D4DC';
+    legendBar.style.background = surf;
+    legendBar.style.borderBottomColor = border;
+    const bot = document.getElementById('tv-bottom-bar');
+    if (bot) { bot.style.background = surf; bot.style.borderTopColor = border; }
+    tzClockBtn.style.color = text;
+    const lo = {
+      layout: { background: { type: 'solid', color: bg }, textColor: text },
+      grid: { vertLines: { color: grid }, horzLines: { color: grid } },
+      rightPriceScale: { borderColor: border },
+      timeScale: { borderColor: border },
+    };
+    try { chart.applyOptions(lo); } catch (_) {}
+    if (rsiChart) { try { rsiChart.applyOptions(lo); } catch (_) {} }
+    if (macdChart) { try { macdChart.applyOptions(lo); } catch (_) {} }
+  }
 
   function updateLatestButton() {
     try {
@@ -911,6 +967,23 @@ String buildProTradingViewHtml(String libJs) {
         drawSvg.appendChild(svgEl('line', { x1, y1: y1m, x2, y2: y2m, stroke: col, 'stroke-width': 1, 'stroke-dasharray': '4,3', 'stroke-opacity': 0.8 }));
       }
     }
+
+    // Draw interactive white-ringed drag handles when selected
+    if (isSel && !isPreview) {
+      if (d.tool === 'hline') {
+        const y = pToY(pts[0].p);
+        if (y !== null) {
+          drawSvg.appendChild(svgEl('circle', { cx: w * 0.5, cy: y, r: 7, fill: col, stroke: '#FFFFFF', 'stroke-width': 2 }));
+        }
+      } else {
+        for (const pt of pts) {
+          const hx = tToX(pt.t), hy = pToY(pt.p);
+          if (hx !== null && hy !== null) {
+            drawSvg.appendChild(svgEl('circle', { cx: hx, cy: hy, r: 6.5, fill: col, stroke: '#FFFFFF', 'stroke-width': 2 }));
+          }
+        }
+      }
+    }
   }
 
   function renderDrawings() {
@@ -969,16 +1042,55 @@ String buildProTradingViewHtml(String libJs) {
     return null;
   }
 
+  let dragState = null; // { id, mode: 'point'|'move', pointIdx, startX, startY, startPts, startPtTime, startPtPrice, moved }
+  let erasedDuringDrag = new Set();
+
+  function hitTestSelectedHandle(px, py) {
+    if (selectedDrawingId === null) return null;
+    const d = drawings.find((x) => x.id === selectedDrawingId);
+    if (!d || !Array.isArray(d.points)) return null;
+    const w = mainWrap.clientWidth || 300;
+    if (d.tool === 'hline') {
+      const y = pToY(d.points[0].p);
+      if (y !== null && Math.abs(py - y) <= 20) return { id: d.id, mode: 'point', pointIdx: 0 };
+      return null;
+    }
+    for (let idx = 0; idx < d.points.length; idx++) {
+      const hx = tToX(d.points[idx].t), hy = pToY(d.points[idx].p);
+      if (hx !== null && hy !== null && Math.hypot(px - hx, py - hy) <= 20) {
+        return { id: d.id, mode: 'point', pointIdx: idx };
+      }
+    }
+    if (hitTestDrawing(px, py) === d.id) {
+      return { id: d.id, mode: 'move', pointIdx: -1 };
+    }
+    return null;
+  }
+
+  function syncEditOverlayState() {
+    const needOverlay = activeTool !== 'none' || selectedDrawingId !== null;
+    drawOverlay.style.display = needOverlay ? 'block' : 'none';
+    drawOverlay.style.cursor = activeTool === 'eraser' ? 'not-allowed' : (selectedDrawingId !== null ? 'move' : 'crosshair');
+    const lockScroll = activeTool !== 'none' || selectedDrawingId !== null;
+    chart.applyOptions({
+      handleScroll: lockScroll ? false : { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: !!cfg.isFullscreen },
+      handleScale: lockScroll ? false : { axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: { time: true, price: true }, mouseWheel: true, pinch: true },
+    });
+    updateBanner();
+  }
+
   chart.subscribeClick((param) => {
     if (activeTool !== 'none' || !param || !param.point) return;
     const hitId = hitTestDrawing(param.point.x, param.point.y);
     if (hitId !== null && hitId !== undefined) {
       selectedDrawingId = hitId;
       drawEditBar.style.display = 'flex';
+      syncEditOverlayState();
       renderDrawings();
     } else if (selectedDrawingId !== null) {
       selectedDrawingId = null;
       drawEditBar.style.display = 'none';
+      syncEditOverlayState();
       renderDrawings();
     }
   });
@@ -993,6 +1105,22 @@ String buildProTradingViewHtml(String libJs) {
   });
 
   function updateBanner() {
+    if (activeTool === 'eraser') {
+      drawBanner.style.display = 'block';
+      drawBanner.style.background = 'rgba(242, 54, 69, 0.94)';
+      drawBanner.textContent = cfg.isRtl
+        ? 'وضع الممحاة • اضغط أو اسحب فوق أي رسمة لحذفها'
+        : 'Eraser Mode • Tap or drag over any drawing to delete';
+      return;
+    }
+    drawBanner.style.background = 'rgba(41, 98, 255, 0.94)';
+    if (activeTool === 'none' && selectedDrawingId !== null) {
+      drawBanner.style.display = 'block';
+      drawBanner.textContent = cfg.isRtl
+        ? 'اسحب الرسمة أو نقاطها للتحريك • أو اضغط بالخارج للعودة'
+        : 'Drag drawing or handles to move • Tap outside to finish';
+      return;
+    }
     const need = TOOL_PTS[activeTool] || 0;
     if (need === 0) {
       drawBanner.style.display = 'none';
@@ -1040,10 +1168,72 @@ String buildProTradingViewHtml(String libJs) {
     return { t: Number(t), p: Number(p) };
   }
 
+  function rawPixelFromEvent(ev) {
+    const rect = mainWrap.getBoundingClientRect();
+    const touch = ev.touches && ev.touches[0] ? ev.touches[0] : (ev.changedTouches && ev.changedTouches[0] ? ev.changedTouches[0] : ev);
+    return { x: touch.clientX - rect.left, y: touch.clientY - rect.top };
+  }
+
+  function eraseAtPixel(px, py) {
+    const hitId = hitTestDrawing(px, py);
+    if (hitId !== null && hitId !== undefined && !erasedDuringDrag.has(hitId)) {
+      erasedDuringDrag.add(hitId);
+      drawings = drawings.filter((d) => d.id !== hitId);
+      renderDrawings();
+      postFlutter({ type: 'drawingDeleted', id: hitId });
+    }
+  }
+
   drawOverlay.addEventListener('pointerdown', (ev) => {
-    if (activeTool === 'none') return;
+    const px = rawPixelFromEvent(ev);
     ev.preventDefault();
     ev.stopPropagation();
+
+    // 1. Eraser tool: tap or drag to erase specific drawings
+    if (activeTool === 'eraser') {
+      erasedDuringDrag = new Set();
+      dragState = { mode: 'erase' };
+      eraseAtPixel(px.x, px.y);
+      return;
+    }
+
+    // 2. Edit / Move selected drawing in Pan mode
+    if (activeTool === 'none' && selectedDrawingId !== null) {
+      const handle = hitTestSelectedHandle(px.x, px.y);
+      if (handle) {
+        const d = drawings.find((x) => x.id === handle.id);
+        const cur = coordFromEvent(ev);
+        if (d && cur) {
+          dragState = {
+            id: d.id,
+            mode: handle.mode,
+            pointIdx: handle.pointIdx,
+            startT: cur.t,
+            startP: cur.p,
+            startPts: d.points.map((pt) => ({ t: pt.t, p: pt.p })),
+            moved: false,
+          };
+        }
+        return;
+      }
+      // Tapped another drawing -> select it; tapped empty space -> deselect
+      const otherId = hitTestDrawing(px.x, px.y);
+      if (otherId !== null && otherId !== undefined) {
+        selectedDrawingId = otherId;
+        drawEditBar.style.display = 'flex';
+        syncEditOverlayState();
+        renderDrawings();
+      } else {
+        selectedDrawingId = null;
+        drawEditBar.style.display = 'none';
+        syncEditOverlayState();
+        renderDrawings();
+      }
+      return;
+    }
+
+    // 3. Creating a new drawing
+    if (activeTool === 'none') return;
     const pt = coordFromEvent(ev);
     if (!pt) return;
     if (activeTool === 'note') {
@@ -1069,6 +1259,32 @@ String buildProTradingViewHtml(String libJs) {
   });
 
   drawOverlay.addEventListener('pointermove', (ev) => {
+    if (dragState && dragState.mode === 'erase') {
+      const px = rawPixelFromEvent(ev);
+      eraseAtPixel(px.x, px.y);
+      return;
+    }
+    if (dragState && (dragState.mode === 'point' || dragState.mode === 'move')) {
+      const cur = coordFromEvent(ev);
+      if (!cur) return;
+      const d = drawings.find((x) => x.id === dragState.id);
+      if (!d) return;
+      dragState.moved = true;
+      if (dragState.mode === 'point') {
+        const nextPts = dragState.startPts.map((pt) => ({ t: pt.t, p: pt.p }));
+        nextPts[dragState.pointIdx] = { t: cur.t, p: Number(cur.p.toFixed(4)) };
+        d.points = nextPts;
+      } else {
+        const dt = cur.t - dragState.startT;
+        const dp = cur.p - dragState.startP;
+        d.points = dragState.startPts.map((pt) => ({
+          t: Math.round(pt.t + dt),
+          p: Number((pt.p + dp).toFixed(4)),
+        }));
+      }
+      renderDrawings();
+      return;
+    }
     if (activeTool === 'none' || pendingPoints.length === 0) return;
     const pt = coordFromEvent(ev);
     if (pt) {
@@ -1076,6 +1292,20 @@ String buildProTradingViewHtml(String libJs) {
       renderDrawings();
     }
   });
+
+  function finishDrag() {
+    if (!dragState) return;
+    const st = dragState;
+    dragState = null;
+    if (st.moved && (st.mode === 'point' || st.mode === 'move')) {
+      const d = drawings.find((x) => x.id === st.id);
+      if (d) {
+        postFlutter({ type: 'drawingUpdated', id: d.id, points: d.points });
+      }
+    }
+  }
+  drawOverlay.addEventListener('pointerup', finishDrag);
+  drawOverlay.addEventListener('pointercancel', finishDrag);
 
   function updateIndicators(ind, baseLinePts) {
     // Aux indicator series are only built on full rebuild; skip on incremental tick if unchanged.
@@ -1117,6 +1347,7 @@ String buildProTradingViewHtml(String libJs) {
   // Public API called from Flutter
   window.setProChartData = function(nextCfg) {
     cfg = Object.assign({}, cfg, nextCfg || {});
+    if (cfg.theme) applyChartTheme(cfg.theme);
     updateLiveClock();
 
     chart.applyOptions({
@@ -1401,17 +1632,12 @@ String buildProTradingViewHtml(String libJs) {
     activeTool = tool || 'none';
     pendingPoints = [];
     previewCursor = null;
+    dragState = null;
     if (activeTool !== 'none') {
       selectedDrawingId = null;
       drawEditBar.style.display = 'none';
     }
-    const isDrawing = activeTool !== 'none';
-    drawOverlay.style.display = isDrawing ? 'block' : 'none';
-    chart.applyOptions({
-      handleScroll: isDrawing ? false : { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: !!cfg.isFullscreen },
-      handleScale: isDrawing ? false : { axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: { time: true, price: true }, mouseWheel: true, pinch: true },
-    });
-    updateBanner();
+    syncEditOverlayState();
     renderDrawings();
   };
 

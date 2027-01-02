@@ -8,7 +8,8 @@ void main() {
   group('ChartDrawing serialization', () {
     test('round-trips all 8 drawing tools via SQLite map and JSON', () {
       final now = DateTime.utc(2026, 12, 26, 15);
-      for (final tool in DrawingTool.values.where((t) => t != DrawingTool.none)) {
+      for (final tool in DrawingTool.values
+          .where((t) => t != DrawingTool.none && t != DrawingTool.eraser)) {
         final d = ChartDrawing(
           id: 42,
           chartKey: 'custom_compare',

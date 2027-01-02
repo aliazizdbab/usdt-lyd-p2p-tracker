@@ -77,17 +77,9 @@ Future<void> main() async {
     DeviceOrientation.landscapeRight,
   ]);
 
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-      systemNavigationBarColor: AppColors.background,
-      systemNavigationBarIconBrightness: Brightness.light,
-    ),
-  );
-
   final settings = await AppSettings.load();
   AppTimezone.setActive(settings.timezoneId);
+  AppTheme.apply(settings.themeId);
 
   await NotificationService.instance.initialize();
 
@@ -125,12 +117,13 @@ class _UsdtLydAppState extends State<UsdtLydApp> {
 
   @override
   Widget build(BuildContext context) {
+    final activeTheme = AppTheme.themeData(_settings.themeId);
     return MaterialApp(
       title: 'Binance P2P Libya',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.darkTheme(),
-      darkTheme: AppTheme.darkTheme(),
-      themeMode: ThemeMode.dark,
+      theme: activeTheme,
+      darkTheme: activeTheme,
+      themeMode: AppColors.isLight ? ThemeMode.light : ThemeMode.dark,
       builder: (context, child) {
         return Directionality(
           textDirection: _settings.isArabic ? TextDirection.rtl : TextDirection.ltr,
@@ -140,6 +133,7 @@ class _UsdtLydAppState extends State<UsdtLydApp> {
       home: DashboardScreen(
         initialSettings: _settings,
         onSettingsChanged: (next) {
+          AppTheme.apply(next.themeId);
           if (mounted) {
             setState(() => _settings = next);
           }

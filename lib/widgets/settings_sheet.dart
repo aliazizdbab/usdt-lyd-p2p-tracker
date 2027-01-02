@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_strings.dart';
 import '../models/app_settings.dart';
+import '../models/price_series_key.dart';
 import '../services/notification_price_parser.dart';
 import '../services/timezone_service.dart';
 import '../theme/app_theme.dart';
@@ -97,11 +98,11 @@ class _SettingsSheetState extends State<SettingsSheet>
               const SizedBox(height: 16),
               Row(
                 children: [
-                  const Icon(Icons.tune_rounded, color: AppColors.binanceGold),
+                  Icon(Icons.tune_rounded, color: AppColors.binanceGold),
                   const SizedBox(width: 10),
                   Text(
                     s.settings,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w800,
                       color: AppColors.textPrimary,
@@ -120,7 +121,7 @@ class _SettingsSheetState extends State<SettingsSheet>
                       ),
                       child: Text(
                         'v${widget.appVersion}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
                           color: AppColors.textSecondary,
                           fontWeight: FontWeight.w600,
@@ -132,7 +133,7 @@ class _SettingsSheetState extends State<SettingsSheet>
               const SizedBox(height: 18),
               Text(
                 s.refreshInterval,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: AppColors.textPrimary,
@@ -169,18 +170,110 @@ class _SettingsSheetState extends State<SettingsSheet>
               const SizedBox(height: 6),
               Text(
                 s.intervalNote,
-                style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+              ),
+              const Divider(height: 26),
+              Text(
+                s.appThemeLabel,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: AppThemeId.values.map((tid) {
+                  final palette = AppThemePalette.forId(tid);
+                  final selected = _draft.themeId == tid.id;
+                  return ChoiceChip(
+                    avatar: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: palette.previewSwatch,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: selected
+                              ? AppColors.background
+                              : palette.binanceGold,
+                          width: 1.5,
+                        ),
+                      ),
+                    ),
+                    label: Text(tid.label(isArabic: s.isArabic)),
+                    selected: selected,
+                    selectedColor: AppColors.binanceGold,
+                    backgroundColor: AppColors.surfaceElevated,
+                    labelStyle: TextStyle(
+                      color: selected
+                          ? (AppColors.isLight ? Colors.white : AppColors.background)
+                          : AppColors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                    onSelected: (_) {
+                      AppTheme.apply(tid.id);
+                      _update(_draft.copyWith(themeId: tid.id));
+                    },
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                s.defaultSourceTitle,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                s.defaultSourceSubtitle,
+                style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ('auto', s.defaultSourceAuto),
+                  (PriceSeriesKey.lydollarSource, PriceSeriesKey.sourceLabel(PriceSeriesKey.lydollarSource, isArabic: s.isArabic)),
+                  (PriceSeriesKey.dollar2daySource, PriceSeriesKey.sourceLabel(PriceSeriesKey.dollar2daySource, isArabic: s.isArabic)),
+                  (PriceSeriesKey.almashhadSource, PriceSeriesKey.sourceLabel(PriceSeriesKey.almashhadSource, isArabic: s.isArabic)),
+                  (PriceSeriesKey.notifLiveSource, PriceSeriesKey.sourceLabel(PriceSeriesKey.notifLiveSource, isArabic: s.isArabic)),
+                ].map((opt) {
+                  final selected = _draft.defaultPriceSource == opt.$1;
+                  return ChoiceChip(
+                    label: Text(opt.$2),
+                    selected: selected,
+                    selectedColor: AppColors.binanceGold,
+                    backgroundColor: AppColors.surfaceElevated,
+                    labelStyle: TextStyle(
+                      color: selected
+                          ? (AppColors.isLight ? Colors.white : AppColors.background)
+                          : AppColors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 11.5,
+                    ),
+                    onSelected: (_) =>
+                        _update(_draft.copyWith(defaultPriceSource: opt.$1)),
+                  );
+                }).toList(),
               ),
               const Divider(height: 26),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(
                   s.keepScreenOnLabel,
-                  style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+                  style: TextStyle(fontSize: 14, color: AppColors.textPrimary),
                 ),
                 subtitle: Text(
                   s.keepScreenOnSubtitle,
-                  style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                  style: TextStyle(fontSize: 11, color: AppColors.textMuted),
                 ),
                 value: _draft.keepScreenOn,
                 activeThumbColor: AppColors.binanceGold,
@@ -190,11 +283,11 @@ class _SettingsSheetState extends State<SettingsSheet>
                 contentPadding: EdgeInsets.zero,
                 title: Text(
                   s.showWalletAvgBuySetting,
-                  style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+                  style: TextStyle(fontSize: 14, color: AppColors.textPrimary),
                 ),
                 subtitle: Text(
                   s.showWalletAvgBuySubtitle,
-                  style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                  style: TextStyle(fontSize: 11, color: AppColors.textMuted),
                 ),
                 value: _draft.showWalletAvgBuyLine,
                 activeThumbColor: AppColors.buyGreen,
@@ -203,24 +296,24 @@ class _SettingsSheetState extends State<SettingsSheet>
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const Icon(
+                leading: Icon(
                   Icons.public_rounded,
                   color: AppColors.binanceGold,
                   size: 20,
                 ),
                 title: Text(
                   s.timezoneSetting,
-                  style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+                  style: TextStyle(fontSize: 14, color: AppColors.textPrimary),
                 ),
                 subtitle: Text(
                   AppTimezone.labelFor(_draft.timezoneId, isArabic: s.isArabic),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
                     color: AppColors.binanceGold,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                trailing: const Icon(
+                trailing: Icon(
                   Icons.chevron_right_rounded,
                   color: AppColors.textMuted,
                 ),
@@ -249,7 +342,7 @@ class _SettingsSheetState extends State<SettingsSheet>
                 ),
                 title: Text(
                   s.notifCaptureTitle,
-                  style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+                  style: TextStyle(fontSize: 14, color: AppColors.textPrimary),
                 ),
                 subtitle: Text(
                   '${_notifListenerGranted ? s.notifPermGranted : s.notifPermNeeded}\n${s.notifCaptureSubtitle}',
@@ -266,7 +359,7 @@ class _SettingsSheetState extends State<SettingsSheet>
                   },
                   child: Text(
                     s.openNotifSettingsBtn,
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.binanceGold,
                       fontWeight: FontWeight.w700,
                       fontSize: 12,
@@ -281,7 +374,7 @@ class _SettingsSheetState extends State<SettingsSheet>
                 contentPadding: EdgeInsets.zero,
                 title: Text(
                   s.filterOutliers,
-                  style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+                  style: TextStyle(fontSize: 14, color: AppColors.textPrimary),
                 ),
                 value: _draft.filterOutliers,
                 activeThumbColor: AppColors.binanceGold,
@@ -291,11 +384,11 @@ class _SettingsSheetState extends State<SettingsSheet>
                 contentPadding: EdgeInsets.zero,
                 title: Text(
                   s.autoCheckOnStartup,
-                  style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+                  style: TextStyle(fontSize: 14, color: AppColors.textPrimary),
                 ),
                 subtitle: Text(
                   '${s.githubRepoLabel}: ${_draft.githubRepo}',
-                  style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                  style: TextStyle(fontSize: 11, color: AppColors.textMuted),
                 ),
                 value: _draft.autoCheckUpdates,
                 activeThumbColor: AppColors.binanceGold,
@@ -307,7 +400,7 @@ class _SettingsSheetState extends State<SettingsSheet>
                   Expanded(
                     child: Text(
                       s.language,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 14,
                         color: AppColors.textPrimary,
                       ),
@@ -341,11 +434,11 @@ class _SettingsSheetState extends State<SettingsSheet>
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.surfaceElevated,
                     foregroundColor: AppColors.binanceGold,
-                    side: const BorderSide(color: AppColors.binanceGold),
+                    side: BorderSide(color: AppColors.binanceGold),
                     padding: const EdgeInsets.symmetric(vertical: 12),
                   ),
                   icon: _checkingUpdate
-                      ? const SizedBox(
+                      ? SizedBox(
                           width: 16,
                           height: 16,
                           child: CircularProgressIndicator(
@@ -392,10 +485,10 @@ class _SettingsSheetState extends State<SettingsSheet>
                             await widget.onClearData();
                           }
                         },
-                  icon: const Icon(Icons.delete_outline_rounded, color: AppColors.sellRed),
+                  icon: Icon(Icons.delete_outline_rounded, color: AppColors.sellRed),
                   label: Text(
                     '${s.clearData} (${widget.totalCount})',
-                    style: const TextStyle(color: AppColors.sellRed),
+                    style: TextStyle(color: AppColors.sellRed),
                   ),
                 ),
               ),

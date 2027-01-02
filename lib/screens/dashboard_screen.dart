@@ -38,6 +38,7 @@ import 'analysis_screen.dart';
 import 'backup_reports_screen.dart';
 import 'calculator_screen.dart';
 import 'libya_prices_screen.dart';
+import 'p2p_depth_screen.dart';
 import 'planner_screen.dart';
 import 'tradingview_fullscreen_screen.dart';
 import 'wallet_screen.dart';
@@ -146,7 +147,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     ReceiptOcrBridge.setOnSharedImagesListener((paths) {
       if (!mounted || paths.isEmpty) return;
       setState(() {
-        _selectedTab = 4;
+        _selectedTab = 5;
         _pendingSharedReceiptPaths = paths;
       });
     });
@@ -154,7 +155,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       ReceiptOcrBridge.consumePendingSharedImages().then((paths) {
         if (!mounted || paths.isEmpty) return;
         setState(() {
-          _selectedTab = 4;
+          _selectedTab = 5;
           _pendingSharedReceiptPaths = paths;
         });
       }),
@@ -543,13 +544,46 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
   }
 
+  /// Resolves Libya summaries honoring the user's Global Default Price Source
+  /// setting across Home, Calculator, Analysis, Planner, and Reports (with
+  /// graceful fallback for assets not quoted by the chosen source).
+  List<LydollarAssetSummary> get _effectiveLibyaSummaries {
+    final pref = _settings.defaultPriceSource;
+    if (pref == 'auto' || pref.isEmpty || _lydollarBySource.isEmpty) {
+      return _lydollarSummaries;
+    }
+    final preferredByKey = <String, LydollarAssetSummary>{};
+    for (final s in _lydollarBySource) {
+      if (s.latestSource == pref) {
+        preferredByKey[s.assetKey] = s;
+      }
+    }
+    if (preferredByKey.isEmpty) return _lydollarSummaries;
+    final merged = <LydollarAssetSummary>[];
+    final seen = <String>{};
+    for (final item in _lydollarSummaries) {
+      merged.add(preferredByKey[item.assetKey] ?? item);
+      seen.add(item.assetKey);
+    }
+    for (final entry in preferredByKey.entries) {
+      if (!seen.contains(entry.key)) merged.add(entry.value);
+    }
+    return merged;
+  }
+
   Future<void> _applySettings(AppSettings next) async {
     final refreshChanged = next.refreshSeconds != _settings.refreshSeconds ||
         next.intervalMinutes != _settings.intervalMinutes;
     final keepChanged = next.keepScreenOn != _settings.keepScreenOn;
+    final visualChanged = next.themeId != _settings.themeId ||
+        next.defaultPriceSource != _settings.defaultPriceSource;
     AppTimezone.setActive(next.timezoneId);
+    AppTheme.apply(next.themeId);
     setState(() {
       _settings = next;
+      if (visualChanged) {
+        _dbDataVersion += 1;
+      }
       if (refreshChanged) {
         _secondsRemaining = next.refreshSeconds;
       }
@@ -611,11 +645,11 @@ class _DashboardScreenState extends State<DashboardScreen>
         backgroundColor: AppColors.surfaceElevated,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: AppColors.border),
+          side: BorderSide(color: AppColors.border),
         ),
         title: Row(
           children: [
-            const Icon(Icons.system_update_rounded, color: AppColors.binanceGold),
+            Icon(Icons.system_update_rounded, color: AppColors.binanceGold),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -631,7 +665,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           children: [
             Text(
               'v${info.currentVersion} → v${info.latestVersion}',
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.binanceGold,
                 fontWeight: FontWeight.w700,
               ),
@@ -643,7 +677,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                 child: SingleChildScrollView(
                   child: Text(
                     info.releaseNotes.trim(),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: AppColors.textSecondary,
                     ),
@@ -761,7 +795,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               ),
               child: Row(
                 children: [
-                  const SizedBox(
+                  SizedBox(
                     width: 16,
                     height: 16,
                     child: CircularProgressIndicator(
@@ -773,7 +807,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                   Expanded(
                     child: Text(
                       s.syncingCloudBanner,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         color: AppColors.textPrimary,
                       ),
@@ -811,7 +845,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           CustomCompareCard(
             strings: s,
             latestP2p: _latest,
-            libyaSummaries: _lydollarSummaries,
+            libyaSummaries: _effectiveLibyaSummaries,
             bySourceSummaries: _lydollarBySource,
             pinnedKeys: _settings.pinnedCompareKeys,
             onKeysChanged: (nextKeys) {
@@ -824,7 +858,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           CustomCompareChartCard(
             strings: s,
             latestP2p: _latest,
-            libyaSummaries: _lydollarSummaries,
+            libyaSummaries: _effectiveLibyaSummaries,
             bySourceSummaries: _lydollarBySource,
             selectedKeys: _settings.compareChartKeys,
             dataVersion: _dbDataVersion,
@@ -843,7 +877,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           const SizedBox(height: 12),
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.push_pin_rounded,
                 size: 16,
                 color: AppColors.binanceGold,
@@ -852,7 +886,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               Expanded(
                 child: Text(
                   s.pinnedCustomChartsTitle,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textPrimary,
@@ -932,7 +966,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               children: [
                 for (final chart in _pinnedCharts.where((c) => !c.isPinned))
                   ActionChip(
-                    avatar: const Icon(
+                    avatar: Icon(
                       Icons.push_pin_outlined,
                       size: 14,
                       color: AppColors.binanceGold,
@@ -1079,7 +1113,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                     color: AppColors.binanceGoldSoft,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.currency_exchange_rounded,
                     color: AppColors.binanceGold,
                     size: 20,
@@ -1096,7 +1130,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                     s.appTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
                       color: AppColors.textPrimary,
@@ -1117,7 +1151,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                       const SizedBox(width: 5),
                       Text(
                         '${s.pairSubtitle} • ${s.liveBadge}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
                           color: AppColors.textSecondary,
                           fontWeight: FontWeight.w500,
@@ -1246,7 +1280,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               ),
               child: Text(
                 _settings.isArabic ? 'EN' : 'ع',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w800,
                   color: AppColors.binanceGold,
@@ -1257,22 +1291,27 @@ class _DashboardScreenState extends State<DashboardScreen>
           IconButton(
             tooltip: s.settings,
             onPressed: _openSettings,
-            icon: const Icon(Icons.tune_rounded, color: AppColors.textPrimary),
+            icon: Icon(Icons.tune_rounded, color: AppColors.textPrimary),
           ),
         ],
       ),
       body: !_initialLoaded
-          ? const Center(
+          ? Center(
               child: CircularProgressIndicator(color: AppColors.binanceGold),
             )
           : IndexedStack(
               index: _selectedTab,
               children: [
                 marketBody,
+                P2PDepthScreen(
+                  strings: s,
+                  githubRepo: _settings.githubRepo,
+                ),
                 LibyaPricesScreen(
                   strings: s,
                   summaries: _lydollarSummaries,
                   bySourceSummaries: _lydollarBySource,
+                  defaultSource: _settings.defaultPriceSource,
                   isSyncing: _syncingLydollar,
                   onRefresh: _syncLydollar,
                   onLoadOlder: _loadOlderLydollar,
@@ -1285,7 +1324,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                   strings: s,
                   settings: _settings,
                   latestP2p: _latest,
-                  libyaSummaries: _lydollarSummaries,
+                  libyaSummaries: _effectiveLibyaSummaries,
                   onSettingsChanged: (next) => unawaited(_applySettings(next)),
                   onWalletUpdated: () async {
                     await _reloadFromDb();
@@ -1294,7 +1333,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                 ),
                 AnalysisScreen(
                   strings: s,
-                  summaries: _lydollarSummaries,
+                  summaries: _effectiveLibyaSummaries,
                   news: _lydollarNews,
                   liveUsdtBuy: _latest?.buyBestPrice ?? 0.0,
                   liveUsdtSell: _latest?.sellBestPrice ?? 0.0,
@@ -1325,7 +1364,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                   strings: s,
                   transactions: _transactions,
                   latestSnapshot: _latest,
-                  libyaSummaries: _lydollarSummaries,
+                  libyaSummaries: _effectiveLibyaSummaries,
                   onAlertsOrPlansChanged: () async {
                     await _reloadFromDb();
                     _scheduleAutoDriveBackup();
@@ -1334,7 +1373,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               ],
             ),
       bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: AppColors.surface,
           border: Border(top: BorderSide(color: AppColors.border, width: 0.7)),
         ),
@@ -1346,17 +1385,18 @@ class _DashboardScreenState extends State<DashboardScreen>
               children: [
                 for (final item in [
                   (0, Icons.candlestick_chart_outlined, Icons.candlestick_chart_rounded, s.tabP2P),
-                  (1, Icons.currency_exchange_outlined, Icons.currency_exchange_rounded, s.tabPrices),
-                  (2, Icons.calculate_outlined, Icons.calculate_rounded, s.tabCalculator),
-                  (3, Icons.insights_outlined, Icons.insights_rounded, s.tabAnalysis),
-                  (4, Icons.account_balance_wallet_outlined, Icons.account_balance_wallet_rounded, s.tabWallet),
-                  (5, Icons.auto_graph_outlined, Icons.auto_graph_rounded, s.tabPlanner),
+                  (1, Icons.waterfall_chart_outlined, Icons.waterfall_chart_rounded, s.tabP2PDepth),
+                  (2, Icons.currency_exchange_outlined, Icons.currency_exchange_rounded, s.tabPrices),
+                  (3, Icons.calculate_outlined, Icons.calculate_rounded, s.tabCalculator),
+                  (4, Icons.insights_outlined, Icons.insights_rounded, s.tabAnalysis),
+                  (5, Icons.account_balance_wallet_outlined, Icons.account_balance_wallet_rounded, s.tabWallet),
+                  (6, Icons.auto_graph_outlined, Icons.auto_graph_rounded, s.tabPlanner),
                 ])
                   Expanded(
                     child: InkWell(
                       onTap: () {
                         setState(() => _selectedTab = item.$1);
-                        if (item.$1 == 1 || item.$1 == 2 || item.$1 == 3) {
+                        if (item.$1 == 2 || item.$1 == 3 || item.$1 == 4) {
                           unawaited(_syncLydollarQuick());
                         }
                       },
@@ -1544,19 +1584,19 @@ class _UpdateBanner extends StatelessWidget {
         ),
         child: Row(
           children: [
-            const Icon(Icons.new_releases_rounded, color: AppColors.binanceGold),
+            Icon(Icons.new_releases_rounded, color: AppColors.binanceGold),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
                 strings.updateAvailable(info.latestVersion),
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppColors.binanceGold,
                   fontWeight: FontWeight.w700,
                   fontSize: 13,
                 ),
               ),
             ),
-            const Icon(
+            Icon(
               Icons.arrow_forward_ios_rounded,
               size: 14,
               color: AppColors.binanceGold,
@@ -1585,20 +1625,20 @@ class _ErrorBanner extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(Icons.wifi_off_rounded, color: AppColors.sellRed, size: 18),
+          Icon(Icons.wifi_off_rounded, color: AppColors.sellRed, size: 18),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               message,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: AppColors.textPrimary, fontSize: 12),
+              style: TextStyle(color: AppColors.textPrimary, fontSize: 12),
             ),
           ),
           IconButton(
             visualDensity: VisualDensity.compact,
             onPressed: onRetry,
-            icon: const Icon(Icons.refresh_rounded, color: AppColors.sellRed, size: 18),
+            icon: Icon(Icons.refresh_rounded, color: AppColors.sellRed, size: 18),
           ),
         ],
       ),

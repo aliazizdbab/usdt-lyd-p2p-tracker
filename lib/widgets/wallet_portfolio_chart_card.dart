@@ -192,7 +192,7 @@ class _WalletPortfolioChartCardState extends State<WalletPortfolioChartCard> {
                           child: Text(
                             _modeTitle(s, widget.mode),
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
                               color: AppColors.textSecondary,
@@ -272,7 +272,7 @@ class _WalletPortfolioChartCardState extends State<WalletPortfolioChartCard> {
                                     const SizedBox(width: 8),
                                     Text(
                                       '${_modeShort(s, m)} — ${_modeTitle(s, m)}',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 12.5,
                                         color: AppColors.textPrimary,
                                       ),
@@ -296,14 +296,14 @@ class _WalletPortfolioChartCardState extends State<WalletPortfolioChartCard> {
                               children: [
                                 Text(
                                   _modeShort(s, widget.mode),
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w800,
                                     color: AppColors.binanceGold,
                                   ),
                                 ),
                                 const SizedBox(width: 2),
-                                const Icon(
+                                Icon(
                                   Icons.keyboard_arrow_down_rounded,
                                   size: 15,
                                   color: AppColors.textSecondary,
@@ -319,7 +319,7 @@ class _WalletPortfolioChartCardState extends State<WalletPortfolioChartCard> {
                     // Equivalent Sub-value
                     Text(
                       secondaryText,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         color: AppColors.textSecondary,
                         fontWeight: FontWeight.w500,
@@ -337,7 +337,7 @@ class _WalletPortfolioChartCardState extends State<WalletPortfolioChartCard> {
                         children: [
                           Text(
                             s.todaysPnl,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11.5,
                               color: AppColors.textMuted,
                               fontWeight: FontWeight.w600,
@@ -380,7 +380,7 @@ class _WalletPortfolioChartCardState extends State<WalletPortfolioChartCard> {
                             ),
                             child: Text(
                               scrubLabel,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.binanceGold,
@@ -443,7 +443,7 @@ class _WalletPortfolioChartCardState extends State<WalletPortfolioChartCard> {
                             ),
                           ),
                         ),
-                        const Icon(
+                        Icon(
                           Icons.keyboard_arrow_down_rounded,
                           size: 13,
                           color: AppColors.binanceGold,
@@ -466,7 +466,7 @@ class _WalletPortfolioChartCardState extends State<WalletPortfolioChartCard> {
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: AppColors.border),
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.keyboard_arrow_up_rounded,
                       size: 18,
                       color: AppColors.textSecondary,
@@ -486,7 +486,7 @@ class _WalletPortfolioChartCardState extends State<WalletPortfolioChartCard> {
                     children: [
                       const SizedBox(height: 12),
                       if (widget.isLoadingCurve)
-                        const Padding(
+                        Padding(
                           padding: EdgeInsets.only(bottom: 4),
                           child: LinearProgressIndicator(
                             minHeight: 2,
@@ -620,7 +620,7 @@ class _WalletPortfolioChartCardState extends State<WalletPortfolioChartCard> {
                                   _expanded = false;
                                   _scrubIndex = null;
                                 }),
-                                child: const Padding(
+                                child: Padding(
                                   padding: EdgeInsets.symmetric(
                                     horizontal: 28,
                                     vertical: 3,
@@ -902,7 +902,7 @@ class _PortfolioAreaCurvePainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: _axisLabel(points[idx]),
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 10,
             color: AppColors.textMuted,
             fontFeatures: [FontFeature.tabularFigures()],
@@ -936,7 +936,7 @@ class _PortfolioAreaCurvePainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: scrubLabel,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 10.5,
             fontWeight: FontWeight.w700,
             color: AppColors.textPrimary,

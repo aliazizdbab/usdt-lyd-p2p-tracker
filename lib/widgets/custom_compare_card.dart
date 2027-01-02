@@ -93,7 +93,7 @@ class CustomCompareCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.compare_arrows_rounded,
                 size: 18,
                 color: AppColors.binanceGold,
@@ -102,7 +102,7 @@ class CustomCompareCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   s.customCompareTitle,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textPrimary,
@@ -127,7 +127,7 @@ class CustomCompareCard extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.tune_rounded,
                         size: 14,
                         color: AppColors.binanceGold,
@@ -135,7 +135,7 @@ class CustomCompareCard extends StatelessWidget {
                       const SizedBox(width: 4),
                       Text(
                         s.customizeBtn,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w800,
                           color: AppColors.binanceGold,
@@ -163,7 +163,7 @@ class CustomCompareCard extends StatelessWidget {
                 child: Text(
                   s.emptyCompareHint,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     color: AppColors.textSecondary,
                   ),
@@ -393,7 +393,7 @@ class _CompareTile extends StatelessWidget {
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w700,
                       color: AppColors.textSecondary,
@@ -403,7 +403,7 @@ class _CompareTile extends StatelessWidget {
                 InkWell(
                   borderRadius: BorderRadius.circular(10),
                   onTap: onRemove,
-                  child: const Padding(
+                  child: Padding(
                     padding: EdgeInsets.all(2),
                     child: Icon(
                       Icons.close_rounded,
@@ -435,7 +435,7 @@ class _CompareTile extends StatelessWidget {
                 const SizedBox(width: 3),
                 Text(
                   unit,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 9.5,
                     color: AppColors.textMuted,
                     fontWeight: FontWeight.w700,
@@ -454,7 +454,7 @@ class _CompareTile extends StatelessWidget {
                         deltaText!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 9,
                           fontWeight: FontWeight.w700,
                           color: AppColors.textSecondary,
@@ -467,7 +467,7 @@ class _CompareTile extends StatelessWidget {
                   if (sourceText != null)
                     Text(
                       sourceText!,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 8.5,
                         color: AppColors.textMuted,
                       ),
@@ -574,7 +574,7 @@ class _CustomizeCompareSheetState extends State<_CustomizeCompareSheet> {
                       children: [
                         Text(
                           s.customizeSheetTitle,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 16.5,
                             fontWeight: FontWeight.w800,
                             color: AppColors.textPrimary,
@@ -583,7 +583,7 @@ class _CustomizeCompareSheetState extends State<_CustomizeCompareSheet> {
                         const SizedBox(height: 2),
                         Text(
                           s.customizeSheetHint,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11.5,
                             color: AppColors.textSecondary,
                           ),
@@ -593,7 +593,7 @@ class _CustomizeCompareSheetState extends State<_CustomizeCompareSheet> {
                   ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.check_rounded, color: AppColors.binanceGold),
+                    icon: Icon(Icons.check_rounded, color: AppColors.binanceGold),
                   ),
                 ],
               ),
@@ -638,7 +638,7 @@ class _CustomizeCompareSheetState extends State<_CustomizeCompareSheet> {
                     children: [
                       Text(
                         'Binance P2P',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w800,
                           color: AppColors.binanceGold,
@@ -671,7 +671,7 @@ class _CustomizeCompareSheetState extends State<_CustomizeCompareSheet> {
                         s.isArabic
                             ? 'أسعار السوق الليبي (حسب المصدر)'
                             : 'Libya Market Rates (By Source)',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w800,
                           color: AppColors.infoBlue,

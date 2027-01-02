@@ -756,4 +756,43 @@ class AppStrings {
   String get notifPermGranted => isArabic ? 'مفعّل ويعمل بالخلفية' : 'Active in background';
   String get notifPermNeeded => isArabic ? 'غير مفعّل — اضغط لمنح الإذن' : 'Disabled — tap to enable';
   String get openNotifSettingsBtn => isArabic ? 'إعدادات الإذن' : 'Enable';
+
+  // Themes & Default Price Source
+  String get appThemeLabel => isArabic ? 'مظهر التطبيق (الثيم)' : 'App Theme';
+  String get defaultSourceTitle =>
+      isArabic ? 'المصدر الافتراضي للأسعار' : 'Default Price Source';
+  String get defaultSourceSubtitle => isArabic
+      ? 'يُعتمد افتراضياً في جميع التبويبات والتحاليل والحاسبة والتقارير ما لم تغيّره يدوياً'
+      : 'Used by default across all tabs, analysis, calculator & reports unless overridden';
+  String get defaultSourceAuto => isArabic ? 'تلقائي (الأحدث)' : 'Auto (Latest)';
+
+  // P2P Order Book, Depth & Liquidity Map Tab
+  String get tabP2PDepth => isArabic ? 'الطلبات' : 'Depth';
+  String get p2pDepthTitle =>
+      isArabic ? 'تحليل طلبات وسيولة سوق P2P' : 'P2P Order Book & Liquidity';
+  String get subTabOrderBook => isArabic ? 'قائمة الطلب' : 'Order Book';
+  String get subTabDepthChart => isArabic ? 'مخطط الطلبات' : 'Depth Chart';
+  String get subTabTradesFlow => isArabic ? 'المنفذة والملغاة' : 'Filled & Cancelled';
+  String get subTabLiqMap => isArabic ? 'خريطة السيولة' : 'Liq Map';
+  String get liveModeLabel => isArabic ? 'مباشر' : 'Live';
+  String get refDateModeLabel => isArabic ? 'تاريخ مرجعي' : 'Ref Date';
+  String get pickRefDateTitle =>
+      isArabic ? 'اختر تاريخاً مرجعياً للمقارنة' : 'Pick Reference Snapshot';
+  String get noRefSnapshots => isArabic
+      ? 'لا توجد لقطات مرجعية محفوظة بعد — يتم الحفظ تلقائياً كل دقيقة'
+      : 'No saved snapshots yet — auto-captured every minute';
+  String get buyLiquidityLabel => isArabic ? 'سيولة الشراء (USDT)' : 'Buy Liquidity';
+  String get sellLiquidityLabel => isArabic ? 'سيولة البيع (USDT)' : 'Sell Liquidity';
+  String get filledEstLabel => isArabic ? 'منفّذ (تقديري)' : 'Filled (Est.)';
+  String get cancelledEstLabel => isArabic ? 'ملغي / مسحوب' : 'Cancelled / Pulled';
+  String get addedOrdersLabel => isArabic ? 'طلبات جديدة' : 'New Ads';
+  String get repricedOrdersLabel => isArabic ? 'تعديل سعر' : 'Repriced';
+  String get maxWallBelow => isArabic ? 'أكبر تجمع أسفل السعر' : 'Max Liq. Below';
+  String get maxWallAbove => isArabic ? 'أكبر تجمع أعلى السعر' : 'Max Liq. Above';
+  String get slippageCalcTitle =>
+      isArabic ? 'تأثير السيولة والانزلاق السعري (Slippage)' : 'Liquidity & Slippage Impact';
+  String get whaleConcentrationTitle =>
+      isArabic ? 'تمركز كبار التجار (الحيتان)' : 'Whale Concentration';
+  String get allPaymentMethods => isArabic ? 'كل طرق الدفع' : 'All Payments';
+  String get eraserToolLabel => isArabic ? 'ممحاة' : 'Eraser';
 }

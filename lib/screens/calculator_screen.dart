@@ -334,7 +334,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                   children: [
                     Text(
                       s.calcTitle,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w900,
                         color: AppColors.textPrimary,
@@ -344,7 +344,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                       s.calcSubtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         color: AppColors.textSecondary,
                       ),
@@ -355,7 +355,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
               IconButton(
                 tooltip: s.calcCopyBtn,
                 visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.copy_rounded, size: 19, color: AppColors.textSecondary),
+                icon: Icon(Icons.copy_rounded, size: 19, color: AppColors.textSecondary),
                 onPressed: () {
                   Clipboard.setData(
                     ClipboardData(text: _formatQuote(fromAsset, toAsset, res)),
@@ -368,7 +368,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
               IconButton(
                 tooltip: s.calcShareBtn,
                 visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.share_rounded, size: 19, color: AppColors.binanceGold),
+                icon: Icon(Icons.share_rounded, size: 19, color: AppColors.binanceGold),
                 onPressed: () => SharePlus.instance.share(
                   ShareParams(text: _formatQuote(fromAsset, toAsset, res)),
                 ),
@@ -468,7 +468,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                 child: InkWell(
                   customBorder: const CircleBorder(),
                   onTap: _swapAssets,
-                  child: const SizedBox(
+                  child: SizedBox(
                     width: 42,
                     height: 42,
                     child: Icon(
@@ -520,7 +520,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                             rateText,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
                               color: AppColors.textPrimary,
@@ -529,7 +529,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                           ),
                         ),
                         const SizedBox(width: 4),
-                        const Icon(Icons.edit_rounded, size: 12, color: AppColors.textMuted),
+                        Icon(Icons.edit_rounded, size: 12, color: AppColors.textMuted),
                       ],
                     ),
                   ),
@@ -545,7 +545,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                   ),
                   child: Text(
                     '${s.calcByOfficial}: ${_numFmt.format(res.officialEquivalentLyd!)}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w800,
                       color: AppColors.binanceGold,
@@ -604,7 +604,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                     Expanded(
                       child: Text(
                         s.calcCommission,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w800,
                           color: AppColors.textPrimary,
@@ -910,7 +910,7 @@ class _AmountBox extends StatelessWidget {
                           asset.labelFor(isArabic: isArabic),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w800,
                             color: AppColors.textPrimary,
@@ -918,7 +918,7 @@ class _AmountBox extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 2),
-                      const Icon(
+                      Icon(
                         Icons.keyboard_arrow_down_rounded,
                         size: 16,
                         color: AppColors.textSecondary,
@@ -930,7 +930,7 @@ class _AmountBox extends StatelessWidget {
               const Spacer(),
               Text(
                 tag,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,
                   color: AppColors.textMuted,
@@ -959,7 +959,7 @@ class _AmountBox extends StatelessWidget {
             Text(
               subLine!,
               textAlign: TextAlign.end,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 10,
                 color: AppColors.textSecondary,
                 fontFeatures: [FontFeature.tabularFigures()],
@@ -1000,14 +1000,14 @@ class _KeypadBtn extends StatelessWidget {
             ),
           ),
           child: isBack
-              ? const Icon(
+              ? Icon(
                   Icons.backspace_outlined,
                   color: AppColors.binanceGold,
                   size: 21,
                 )
               : Text(
                   label,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textPrimary,
@@ -1154,7 +1154,7 @@ class _AssetPickerSheet extends StatelessWidget {
               const SizedBox(height: 12),
               Text(
                 s.calcPickAsset,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
                   color: AppColors.textPrimary,
@@ -1183,7 +1183,7 @@ class _AssetPickerSheet extends StatelessWidget {
                         ),
                         child: Text(
                           item.shortBadge,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.w900,
                             color: AppColors.binanceGold,
@@ -1192,7 +1192,7 @@ class _AssetPickerSheet extends StatelessWidget {
                       ),
                       title: Text(
                         item.labelFor(isArabic: s.isArabic),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
                           color: AppColors.textPrimary,
@@ -1201,7 +1201,7 @@ class _AssetPickerSheet extends StatelessWidget {
                       subtitle: item.source.isNotEmpty
                           ? Text(
                               item.source,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 10,
                                 color: AppColors.textMuted,
                               ),
@@ -1211,7 +1211,7 @@ class _AssetPickerSheet extends StatelessWidget {
                         item.key == 'lyd'
                             ? '1.00 ${s.lyd}'
                             : '${item.lydPerUnit.toStringAsFixed(item.lydPerUnit >= 100 ? 0 : 2)} ${s.lyd}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w800,
                           color: AppColors.buyGreen,

@@ -274,7 +274,7 @@ class _WalletScreenState extends State<WalletScreen> {
                 const SizedBox(height: 14),
                 Text(
                   s.addTxChooseMethod,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 16.5,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textPrimary,
@@ -359,12 +359,12 @@ class _WalletScreenState extends State<WalletScreen> {
           backgroundColor: AppColors.surfaceElevated,
           content: Row(
             children: [
-              const CircularProgressIndicator(color: AppColors.binanceGold),
+              CircularProgressIndicator(color: AppColors.binanceGold),
               const SizedBox(width: 16),
               Expanded(
                 child: Text(
                   '${s.scanningReceipts} (${paths.length})',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
                     color: AppColors.textPrimary,
@@ -602,7 +602,7 @@ class _WalletScreenState extends State<WalletScreen> {
                   children: [
                     Text(
                       s.walletTitle,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w800,
                         color: AppColors.textPrimary,
@@ -611,7 +611,7 @@ class _WalletScreenState extends State<WalletScreen> {
                     const SizedBox(height: 2),
                     Text(
                       '${s.valuedAtSell}: ${widget.liveSellPrice > 0 ? widget.liveSellPrice.toStringAsFixed(2) : '--'} ${s.lyd}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11.5,
                         color: AppColors.textSecondary,
                       ),
@@ -650,14 +650,14 @@ class _WalletScreenState extends State<WalletScreen> {
                 onPressed: _generatingPdf ? null : () => _printWalletPdf(summary),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.binanceGold,
-                  side: const BorderSide(color: AppColors.binanceGold),
+                  side: BorderSide(color: AppColors.binanceGold),
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
                 ),
                 icon: _generatingPdf
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 14,
                         height: 14,
                         child: CircularProgressIndicator(
@@ -747,7 +747,7 @@ class _WalletScreenState extends State<WalletScreen> {
                   children: [
                     Text(
                       isTotalMode ? s.netProfitLoss : s.unrealizedPnl,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12.5,
                         color: AppColors.textSecondary,
                         fontWeight: FontWeight.w600,
@@ -792,7 +792,7 @@ class _WalletScreenState extends State<WalletScreen> {
                     const SizedBox(width: 6),
                     Text(
                       s.lyd,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
                         color: AppColors.textSecondary,
@@ -913,7 +913,7 @@ class _WalletScreenState extends State<WalletScreen> {
               ),
               child: Column(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.account_balance_wallet_outlined,
                     size: 42,
                     color: AppColors.textMuted,
@@ -921,7 +921,7 @@ class _WalletScreenState extends State<WalletScreen> {
                   const SizedBox(height: 10),
                   Text(
                     s.noTransactionsYet,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
                       color: AppColors.textPrimary,
@@ -931,7 +931,7 @@ class _WalletScreenState extends State<WalletScreen> {
                   Text(
                     s.addFirstTxHint,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: AppColors.textMuted,
                     ),
@@ -1005,7 +1005,7 @@ class _WalletScreenState extends State<WalletScreen> {
                                         : (mask
                                             ? '${_typeLabel(tx.type, s)} • •••• USDT'
                                             : '${_typeLabel(tx.type, s)} • ${tx.usdtAmount.toStringAsFixed(2)} USDT'),
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 13.5,
                                       fontWeight: FontWeight.w800,
                                       color: AppColors.textPrimary,
@@ -1024,7 +1024,7 @@ class _WalletScreenState extends State<WalletScreen> {
                                       ),
                                       child: Text(
                                         s.isArabic ? 'كاش المحفظة' : 'Wallet Cash',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 9,
                                           fontWeight: FontWeight.w800,
                                           color: AppColors.buyGreen,
@@ -1038,7 +1038,7 @@ class _WalletScreenState extends State<WalletScreen> {
                                 tx.type.isLydOnly
                                     ? shortDate
                                     : '$shortDate  •  ${tx.priceLyd > 0 ? '${tx.priceLyd.toStringAsFixed(2)} ${s.lyd}' : '--'}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11,
                                   color: AppColors.textSecondary,
                                 ),
@@ -1078,7 +1078,7 @@ class _WalletScreenState extends State<WalletScreen> {
                                   tx.note,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11,
                                     color: AppColors.textMuted,
                                   ),
@@ -1095,7 +1095,7 @@ class _WalletScreenState extends State<WalletScreen> {
                               mask
                                   ? '••••'
                                   : '${tx.totalLyd.toStringAsFixed(2)} ${s.lyd}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w800,
                                 color: AppColors.textPrimary,
@@ -1134,7 +1134,7 @@ class _WalletScreenState extends State<WalletScreen> {
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(),
                               onPressed: () => _confirmDelete(tx),
-                              icon: const Icon(
+                              icon: Icon(
                                 Icons.delete_outline_rounded,
                                 size: 17,
                                 color: AppColors.textMuted,
@@ -1220,7 +1220,7 @@ class _MiniMetric extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 10.5, color: AppColors.textMuted),
+              style: TextStyle(fontSize: 10.5, color: AppColors.textMuted),
             ),
             const SizedBox(height: 2),
             Text(
@@ -1246,32 +1246,33 @@ class _FilterChip extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-    this.color = AppColors.binanceGold,
+    this.color,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
-  final Color color;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
+    final c = color ?? AppColors.binanceGold;
     return InkWell(
       borderRadius: BorderRadius.circular(10),
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: selected ? color.withValues(alpha: 0.18) : AppColors.surface,
+          color: selected ? c.withValues(alpha: 0.18) : AppColors.surface,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: selected ? color : AppColors.border),
+          border: Border.all(color: selected ? c : AppColors.border),
         ),
         child: Text(
           label,
           style: TextStyle(
             fontSize: 11.5,
             fontWeight: FontWeight.w700,
-            color: selected ? color : AppColors.textSecondary,
+            color: selected ? c : AppColors.textSecondary,
           ),
         ),
       ),
@@ -1324,7 +1325,7 @@ class _AddMethodOptionTile extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w800,
                       color: AppColors.textPrimary,
@@ -1333,7 +1334,7 @@ class _AddMethodOptionTile extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     subtitle,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11.5,
                       color: AppColors.textSecondary,
                     ),
@@ -1341,7 +1342,7 @@ class _AddMethodOptionTile extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(
+            Icon(
               Icons.chevron_right_rounded,
               color: AppColors.textMuted,
               size: 20,
@@ -1458,7 +1459,7 @@ class _BatchReceiptReviewSheetState extends State<_BatchReceiptReviewSheet> {
                   Expanded(
                     child: Text(
                       '${s.batchReviewTitle} (${_receipts.length})',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 16.5,
                         fontWeight: FontWeight.w800,
                         color: AppColors.textPrimary,
@@ -1467,7 +1468,7 @@ class _BatchReceiptReviewSheetState extends State<_BatchReceiptReviewSheet> {
                   ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded, color: AppColors.textMuted),
+                    icon: Icon(Icons.close_rounded, color: AppColors.textMuted),
                   ),
                 ],
               ),
@@ -1551,7 +1552,7 @@ class _BatchReceiptReviewSheetState extends State<_BatchReceiptReviewSheet> {
                                       File(r.imagePath),
                                       fit: BoxFit.cover,
                                     )
-                                  : const ColoredBox(
+                                  : ColoredBox(
                                       color: AppColors.surface,
                                       child: Icon(
                                         Icons.image_outlined,
@@ -1626,7 +1627,7 @@ class _BatchReceiptReviewSheetState extends State<_BatchReceiptReviewSheet> {
                                 if (valid) ...[
                                   Text(
                                     '${totalLyd.toStringAsFixed(2)} ${s.lyd}  •  ${netUsdt.toStringAsFixed(2)} USDT',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w800,
                                       color: AppColors.textPrimary,
@@ -1638,7 +1639,7 @@ class _BatchReceiptReviewSheetState extends State<_BatchReceiptReviewSheet> {
                                   const SizedBox(height: 2),
                                   Text(
                                     '${priceLyd.toStringAsFixed(2)} ${s.lyd}  •  Fee: ${feeUsdt.toStringAsFixed(2)}  •  $shortTs',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 10.5,
                                       color: AppColors.textSecondary,
                                       fontFeatures: [
@@ -1652,7 +1653,7 @@ class _BatchReceiptReviewSheetState extends State<_BatchReceiptReviewSheet> {
                           ),
                           IconButton(
                             onPressed: () => _editItem(idx),
-                            icon: const Icon(
+                            icon: Icon(
                               Icons.edit_outlined,
                               size: 19,
                               color: AppColors.binanceGold,
@@ -1977,7 +1978,7 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
               const SizedBox(height: 14),
               Text(
                 widget.existing != null ? s.editTransaction : s.addTransaction,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
                   color: AppColors.textPrimary,
@@ -2008,7 +2009,7 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                                   File(widget.receiptDraft!.imagePath),
                                   fit: BoxFit.cover,
                                 )
-                              : const ColoredBox(
+                              : ColoredBox(
                                   color: AppColors.surface,
                                   child: Icon(
                                     Icons.receipt_long_rounded,
@@ -2171,7 +2172,7 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                   _type == WalletTxType.buy
                       ? s.fundingModeBuyTitle
                       : s.fundingModeSellTitle,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: AppColors.textSecondary,
@@ -2222,7 +2223,7 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                                   widget.availableLydCash > 0.01)
                                 Text(
                                   '(${widget.availableLydCash.toStringAsFixed(2)} ${s.lyd})',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 9.5,
                                     color: AppColors.buyGreen,
                                     fontFeatures: [FontFeature.tabularFigures()],
@@ -2379,7 +2380,7 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                             },
                             child: Text(
                               suggested.toStringAsFixed(2),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: AppColors.binanceGold,
                                 fontWeight: FontWeight.w800,
                               ),
@@ -2442,7 +2443,7 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.calendar_today_rounded,
                         size: 18,
                         color: AppColors.binanceGold,
@@ -2450,7 +2451,7 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                       const SizedBox(width: 10),
                       Text(
                         '${s.dateAndTime}: ',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           color: AppColors.textSecondary,
                         ),
@@ -2458,7 +2459,7 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                       Expanded(
                         child: Text(
                           lyStr.substring(0, 16),
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
                             color: AppColors.textPrimary,
@@ -2502,7 +2503,7 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                       children: [
                         Text(
                           s.txActualTotalLydLabel,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             color: AppColors.textPrimary,
                             fontWeight: FontWeight.w600,
@@ -2510,7 +2511,7 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                         ),
                         Text(
                           '${resolved.totalLyd.toStringAsFixed(2)} ${s.lyd}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14.5,
                             fontWeight: FontWeight.w900,
                             color: AppColors.binanceGold,
@@ -2526,14 +2527,14 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                         children: [
                           Text(
                             s.txGrossBeforeFeeLabel,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
                               color: AppColors.textSecondary,
                             ),
                           ),
                           Text(
                             '${resolved.grossUsdt.toStringAsFixed(4)} USDT',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w700,
                               color: AppColors.textSecondary,
@@ -2548,7 +2549,7 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                         children: [
                           Text(
                             isInflow ? s.txNetAddedLabel : s.txNetDeductedLabel,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w700,
                               color: AppColors.textPrimary,
@@ -2575,7 +2576,7 @@ class _AddEditTxSheetState extends State<_AddEditTxSheet> {
                 const SizedBox(height: 8),
                 Text(
                   _error!,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: AppColors.sellRed,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,

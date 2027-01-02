@@ -32,6 +32,8 @@ class AppSettings {
     this.calcCommValue = 1.0,
     this.showWalletAvgBuyLine = true,
     this.timezoneId = AppTimezone.autoId,
+    this.themeId = 'dark',
+    this.defaultPriceSource = 'auto',
   });
 
   static const String defaultGithubRepo = 'aliazizdbab/usdt-lyd-p2p-tracker';
@@ -82,6 +84,8 @@ class AppSettings {
   final double calcCommValue;
   final bool showWalletAvgBuyLine;
   final String timezoneId;
+  final String themeId;
+  final String defaultPriceSource;
 
   bool get isArabic => languageCode == 'ar';
 
@@ -108,6 +112,8 @@ class AppSettings {
     double? calcCommValue,
     bool? showWalletAvgBuyLine,
     String? timezoneId,
+    String? themeId,
+    String? defaultPriceSource,
   }) =>
       AppSettings(
         intervalMinutes: intervalMinutes ?? this.intervalMinutes,
@@ -133,6 +139,8 @@ class AppSettings {
         showWalletAvgBuyLine:
             showWalletAvgBuyLine ?? this.showWalletAvgBuyLine,
         timezoneId: timezoneId ?? this.timezoneId,
+        themeId: themeId ?? this.themeId,
+        defaultPriceSource: defaultPriceSource ?? this.defaultPriceSource,
       );
 
   Map<String, dynamic> toBackupJson() => {
@@ -157,6 +165,8 @@ class AppSettings {
         'calc_comm_value': calcCommValue,
         'show_wallet_avg_buy_line': showWalletAvgBuyLine,
         'timezone_id': timezoneId,
+        'theme_id': themeId,
+        'default_price_source': defaultPriceSource,
       };
 
   AppSettings mergeFromBackupJson(Map<String, dynamic> json) {
@@ -194,6 +204,8 @@ class AppSettings {
       calcCommValue: (json['calc_comm_value'] as num?)?.toDouble(),
       showWalletAvgBuyLine: json['show_wallet_avg_buy_line'] as bool?,
       timezoneId: json['timezone_id'] as String?,
+      themeId: json['theme_id'] as String?,
+      defaultPriceSource: json['default_price_source'] as String?,
     );
   }
 
@@ -219,6 +231,8 @@ class AppSettings {
   static const _kCalcCommValue = 'calc_comm_value';
   static const _kShowWalletAvgBuyLine = 'show_wallet_avg_buy_line';
   static const _kTimezoneId = 'timezone_id';
+  static const _kThemeId = 'theme_id';
+  static const _kDefaultPriceSource = 'default_price_source';
 
   static Future<AppSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -253,6 +267,8 @@ class AppSettings {
       calcCommValue: prefs.getDouble(_kCalcCommValue) ?? 1.0,
       showWalletAvgBuyLine: prefs.getBool(_kShowWalletAvgBuyLine) ?? true,
       timezoneId: tzId,
+      themeId: prefs.getString(_kThemeId) ?? 'dark',
+      defaultPriceSource: prefs.getString(_kDefaultPriceSource) ?? 'auto',
     );
   }
 
@@ -283,6 +299,8 @@ class AppSettings {
     await prefs.setDouble(_kCalcCommValue, calcCommValue);
     await prefs.setBool(_kShowWalletAvgBuyLine, showWalletAvgBuyLine);
     await prefs.setString(_kTimezoneId, timezoneId);
+    await prefs.setString(_kThemeId, themeId);
+    await prefs.setString(_kDefaultPriceSource, defaultPriceSource);
     AppTimezone.setActive(timezoneId);
   }
 }

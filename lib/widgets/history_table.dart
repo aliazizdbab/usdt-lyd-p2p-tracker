@@ -33,7 +33,7 @@ class HistoryTable extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.history_rounded, size: 18, color: AppColors.binanceGold),
+              Icon(Icons.history_rounded, size: 18, color: AppColors.binanceGold),
               const SizedBox(width: 8),
               Expanded(
                 child: Column(
@@ -41,7 +41,7 @@ class HistoryTable extends StatelessWidget {
                   children: [
                     Text(
                       strings.recentHistory,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
                         color: AppColors.textPrimary,
@@ -49,7 +49,7 @@ class HistoryTable extends StatelessWidget {
                     ),
                     Text(
                       '${strings.totalRecords}: $totalCount',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         color: AppColors.textMuted,
                       ),
@@ -61,7 +61,7 @@ class HistoryTable extends StatelessWidget {
                 onPressed: onExportCsv,
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.binanceGold,
-                  side: const BorderSide(color: AppColors.binanceGold),
+                  side: BorderSide(color: AppColors.binanceGold),
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
@@ -82,7 +82,7 @@ class HistoryTable extends StatelessWidget {
               child: Center(
                 child: Text(
                   strings.noDataYet,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     color: AppColors.textSecondary,
                   ),
@@ -98,12 +98,12 @@ class HistoryTable extends StatelessWidget {
                 dataRowMaxHeight: 42,
                 columnSpacing: 18,
                 horizontalMargin: 4,
-                headingTextStyle: const TextStyle(
+                headingTextStyle: TextStyle(
                   color: AppColors.textSecondary,
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
                 ),
-                dataTextStyle: const TextStyle(
+                dataTextStyle: TextStyle(
                   color: AppColors.textPrimary,
                   fontSize: 12,
                   fontFeatures: [FontFeature.tabularFigures()],
@@ -123,13 +123,13 @@ class HistoryTable extends StatelessWidget {
                       DataCell(
                         Text(
                           shortTime,
-                          style: const TextStyle(color: AppColors.textSecondary),
+                          style: TextStyle(color: AppColors.textSecondary),
                         ),
                       ),
                       DataCell(
                         Text(
                           s.buyBestPrice.toStringAsFixed(2),
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: AppColors.buyGreen,
                             fontWeight: FontWeight.w700,
                           ),
@@ -139,7 +139,7 @@ class HistoryTable extends StatelessWidget {
                       DataCell(
                         Text(
                           s.sellBestPrice.toStringAsFixed(2),
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: AppColors.sellRed,
                             fontWeight: FontWeight.w700,
                           ),
@@ -149,7 +149,7 @@ class HistoryTable extends StatelessWidget {
                       DataCell(
                         Text(
                           '${s.spread.toStringAsFixed(2)} (${s.spreadPercent.toStringAsFixed(1)}%)',
-                          style: const TextStyle(color: AppColors.binanceGold),
+                          style: TextStyle(color: AppColors.binanceGold),
                         ),
                       ),
                     ],

@@ -409,7 +409,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                 const SizedBox(height: 14),
                 Text(
                   '${s.savedPlansBtn} (${plans.length})',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 16.5,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textPrimary,
@@ -422,7 +422,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                     child: Center(
                       child: Text(
                         s.noSavedPlans,
-                        style: const TextStyle(color: AppColors.textMuted),
+                        style: TextStyle(color: AppColors.textMuted),
                       ),
                     ),
                   )
@@ -450,7 +450,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                             ),
                             child: Row(
                               children: [
-                                const Icon(
+                                Icon(
                                   Icons.bookmark_rounded,
                                   color: AppColors.binanceGold,
                                 ),
@@ -470,7 +470,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                                       ),
                                       Text(
                                         '${_strategyLabel(p.planType, s)} • ${p.sourceMode == PlanSourceMode.autoWallet ? s.sourceAutoWallet : s.sourceManualExternal}',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 11,
                                           color: AppColors.textSecondary,
                                         ),
@@ -480,7 +480,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                                           p.summaryText,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 10.5,
                                             color: AppColors.binanceGold,
                                           ),
@@ -489,7 +489,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                                   ),
                                 ),
                                 IconButton(
-                                  icon: const Icon(
+                                  icon: Icon(
                                     Icons.delete_outline_rounded,
                                     color: AppColors.sellRed,
                                     size: 19,
@@ -964,7 +964,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
             Expanded(
               child: Text(
                 s.plannerTitle,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
                   color: AppColors.textPrimary,
@@ -975,7 +975,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
               onPressed: _openSavedPlansSheet,
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppColors.binanceGold,
-                side: const BorderSide(color: AppColors.binanceGold),
+                side: BorderSide(color: AppColors.binanceGold),
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
@@ -1003,7 +1003,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
             fillColor: AppColors.surface,
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: AppColors.border),
+              borderSide: BorderSide(color: AppColors.border),
             ),
           ),
         ),
@@ -1059,7 +1059,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
               children: [
                 Text(
                   '${s.currentBalance}: ${pos.usdt.toStringAsFixed(2)} USDT',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
                     color: AppColors.textPrimary,
@@ -1067,7 +1067,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                 ),
                 Text(
                   '${s.avgCost}: ${pos.avg.toStringAsFixed(2)} ${s.lyd}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
                     color: AppColors.binanceGold,
@@ -1075,7 +1075,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                 ),
                 Text(
                   '${s.txBuy}: ${liveBuy.toStringAsFixed(2)} | ${s.txSell}: ${liveSell.toStringAsFixed(2)}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     color: AppColors.textSecondary,
                   ),
@@ -1229,7 +1229,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.textPrimary,
-                        side: const BorderSide(color: AppColors.border),
+                        side: BorderSide(color: AppColors.border),
                         padding: const EdgeInsets.symmetric(vertical: 11),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
@@ -1365,7 +1365,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
               const SizedBox(height: 10),
               Text(
                 '${s.stepsCountLabel}: $_dcaStepsCount',
-                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
               ),
               Wrap(
                 spacing: 6,
@@ -1448,7 +1448,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                         DataCell(
                           Text(
                             r.priceLyd.toStringAsFixed(2),
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: AppColors.buyGreen,
                               fontWeight: FontWeight.w700,
                             ),
@@ -1460,7 +1460,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                         DataCell(
                           Text(
                             r.newAvgCostLyd.toStringAsFixed(2),
-                            style: const TextStyle(color: AppColors.binanceGold),
+                            style: TextStyle(color: AppColors.binanceGold),
                           ),
                         ),
                       ],
@@ -1478,7 +1478,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                 onTap: () => setState(() => _showTargetAvg = !_showTargetAvg),
                 child: Row(
                   children: [
-                    const Icon(Icons.calculate_outlined, color: AppColors.binanceGold, size: 18),
+                    Icon(Icons.calculate_outlined, color: AppColors.binanceGold, size: 18),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -1526,7 +1526,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                     ),
                     child: Text(
                       '${s.neededToBuyLabel}: ${targetAvgRes.neededUsdt.toStringAsFixed(2)} USDT (${targetAvgRes.neededLyd.toStringAsFixed(1)} ${s.lyd})',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontWeight: FontWeight.w800,
                         color: AppColors.buyGreen,
                         fontSize: 12.5,
@@ -1538,7 +1538,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                     s.isArabic
                         ? 'أدخل متوسطاً مطلوباً أقل من المتوسط الحالي وأعلى من سعر الشراء الجديد.'
                         : 'Enter a desired average lower than current average and above the new buy price.',
-                    style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                    style: TextStyle(fontSize: 11, color: AppColors.textMuted),
                   ),
               ],
             ],
@@ -1585,7 +1585,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                       width: 24,
                       child: Text(
                         '#${i + 1}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontWeight: FontWeight.w800,
                           color: AppColors.binanceGold,
                         ),
@@ -1695,7 +1695,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
             ),
             child: Text(
               '★ ${s.capitalRecoveredBadge} — #${res.capitalRecoveredTierIndex} (${s.remainingUsdtLabel}: ${res.houseMoneyUsdt.toStringAsFixed(2)})',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
                 color: AppColors.buyGreen,
@@ -1829,7 +1829,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                   ),
                   child: Text(
                     '${s.neededToBuyLabel}: ${res.requiredUsdtForTargetProfit.toStringAsFixed(2)} USDT (${res.requiredCapitalLydForTargetProfit.toStringAsFixed(0)} ${s.lyd})',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.w800,
                       color: AppColors.buyGreen,
                       fontSize: 12.5,
@@ -1865,11 +1865,11 @@ class _PlannerScreenState extends State<PlannerScreen> {
                 children: [
                   Text(
                     s.simulatedPriceLabel,
-                    style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                    style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                   ),
                   Text(
                     '${clampedSim.toStringAsFixed(2)} ${s.lyd} (${res.selected.changePercent >= 0 ? '+' : ''}${res.selected.changePercent.toStringAsFixed(1)}%)',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w800,
                       color: AppColors.binanceGold,
@@ -2310,7 +2310,7 @@ class _KpiMini extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+              style: TextStyle(fontSize: 10, color: AppColors.textMuted),
             ),
             const SizedBox(height: 3),
             Text(

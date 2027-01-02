@@ -117,7 +117,7 @@ class _TradingViewFullscreenScreenState
           toolbarHeight: _isLandscape ? 42 : 48,
           title: Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.candlestick_chart_rounded,
                 color: AppColors.binanceGold,
                 size: 19,

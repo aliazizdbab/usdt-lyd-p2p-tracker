@@ -198,7 +198,7 @@ class _CustomChartBuilderSheetState extends State<CustomChartBuilderSheet> {
                       widget.existing != null
                           ? s.editCustomChartTitle
                           : s.createCustomChartBtn,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 16.5,
                         fontWeight: FontWeight.w800,
                         color: AppColors.textPrimary,
@@ -207,7 +207,7 @@ class _CustomChartBuilderSheetState extends State<CustomChartBuilderSheet> {
                   ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded, color: AppColors.textMuted),
+                    icon: Icon(Icons.close_rounded, color: AppColors.textMuted),
                   ),
                 ],
               ),
@@ -339,7 +339,7 @@ class _CustomChartBuilderSheetState extends State<CustomChartBuilderSheet> {
                       // Source Tabs
                       Text(
                         '${s.filterBySource} (${_selectedKeys.length}/${CustomCompareChartCard.maxSeries})',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w800,
                           color: AppColors.textSecondary,
@@ -419,7 +419,7 @@ class _CustomChartBuilderSheetState extends State<CustomChartBuilderSheet> {
                           padding: const EdgeInsets.symmetric(vertical: 12),
                           child: Text(
                             s.noDataYet,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               color: AppColors.textMuted,
                             ),
@@ -529,7 +529,7 @@ class _CustomChartBuilderSheetState extends State<CustomChartBuilderSheet> {
                         const SizedBox(height: 6),
                         Text(
                           _error!,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
                             color: AppColors.sellRed,

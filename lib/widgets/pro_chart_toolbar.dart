@@ -180,6 +180,7 @@ class ProChartToolbar extends StatelessWidget {
       (DrawingTool.channel, s.toolChannel, Icons.view_stream_rounded),
       (DrawingTool.box, s.toolBox, Icons.crop_square_rounded),
       (DrawingTool.note, s.toolNote, Icons.sticky_note_2_outlined),
+      (DrawingTool.eraser, s.eraserToolLabel, Icons.cleaning_services_rounded),
     ];
 
     return Column(
@@ -224,7 +225,7 @@ class ProChartToolbar extends StatelessWidget {
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-              icon: const Icon(
+              icon: Icon(
                 Icons.fit_screen_rounded,
                 size: 18,
                 color: AppColors.textSecondary,
@@ -237,7 +238,7 @@ class ProChartToolbar extends StatelessWidget {
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                icon: const Icon(
+                icon: Icon(
                   Icons.fullscreen_rounded,
                   size: 20,
                   color: AppColors.binanceGold,

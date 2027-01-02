@@ -86,21 +86,16 @@ class CustomCompareChartCard extends StatefulWidget {
   static const String chartKey = 'custom_compare';
 
   static const List<Color> palette = [
-    AppColors.buyGreen,
-    AppColors.sellRed,
-    AppColors.binanceGold,
-    AppColors.infoBlue,
+    Color(0xFF0ECB81),
+    Color(0xFFF6465D),
+    Color(0xFFF0B90B),
+    Color(0xFF3B82F6),
     Color(0xFFA855F7),
     Color(0xFF14B8A6),
   ];
 
-  static String _colorHex(Color c) => switch (c) {
-        AppColors.buyGreen => '#0ECB81',
-        AppColors.sellRed => '#F6465D',
-        AppColors.binanceGold => '#F0B90B',
-        AppColors.infoBlue => '#3B82F6',
-        _ => '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}',
-      };
+  static String _colorHex(Color c) =>
+      '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
 
   /// Kept for backward-compatible unit tests.
   static List<({double x, double y})> normalizeToPercent(
@@ -328,6 +323,7 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
         'isRtl': widget.strings.isArabic,
         'isFullscreen': widget.isFullscreen,
         'title': '$_effectiveTitle • $lbl',
+        'theme': AppTheme.chartThemePayload(),
         'unit': widget.strings.isArabic ? 'د.ل' : 'LYD',
         'intervalLabel': _interval.label,
         'defaultVisibleBars': _interval.defaultVisibleBars,
@@ -390,6 +386,7 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
 
     final cfg = {
       'mode': 'compare',
+      'theme': AppTheme.chartThemePayload(),
       'isRtl': widget.strings.isArabic,
       'isFullscreen': widget.isFullscreen,
       'title': _effectiveTitle,
@@ -499,9 +496,20 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
       } else if (type == 'drawingUpdated') {
         final id = (msg['id'] as num?)?.toInt();
         final colorHex = msg['colorHex'] as String?;
+        final rawPts = msg['points'];
         if (id != null && colorHex != null) {
           await _db.updateChartDrawingColor(id, colorHex);
           await _loadDrawings();
+        }
+        if (id != null && rawPts is List) {
+          final pts = rawPts
+              .whereType<Map>()
+              .map((m) => ChartDrawingPoint.fromJson(Map<String, dynamic>.from(m)))
+              .toList();
+          if (pts.isNotEmpty) {
+            await _db.updateChartDrawingPoints(id, pts);
+            await _loadDrawings();
+          }
         }
       } else if (type == 'openTimezonePicker') {
         widget.onOpenTimezonePicker?.call();
@@ -717,7 +725,7 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
             },
           ),
           if (_loadingHtml)
-            const Center(
+            Center(
               child: CircularProgressIndicator(
                 strokeWidth: 2,
                 color: AppColors.binanceGold,
@@ -851,7 +859,7 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
         // Header row
         Row(
           children: [
-            const Icon(
+            Icon(
               Icons.multiline_chart_rounded,
               size: 18,
               color: AppColors.binanceGold,
@@ -862,7 +870,7 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
                 _effectiveTitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w800,
                   color: AppColors.textPrimary,
@@ -885,7 +893,7 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.tune_rounded,
                         size: 13,
                         color: AppColors.binanceGold,
@@ -893,7 +901,7 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
                       const SizedBox(width: 4),
                       Text(
                         s.customizeBtn,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
                           color: AppColors.binanceGold,
@@ -905,7 +913,7 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
               ),
             if (hasMenu)
               PopupMenuButton<String>(
-                icon: const Icon(
+                icon: Icon(
                   Icons.more_vert_rounded,
                   size: 18,
                   color: AppColors.textSecondary,
@@ -922,7 +930,7 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
                       value: 'edit',
                       child: Row(
                         children: [
-                          const Icon(Icons.edit_outlined, size: 16, color: AppColors.binanceGold),
+                          Icon(Icons.edit_outlined, size: 16, color: AppColors.binanceGold),
                           const SizedBox(width: 8),
                           Text(s.editChartAction),
                         ],
@@ -933,7 +941,7 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
                       value: 'unpin',
                       child: Row(
                         children: [
-                          const Icon(Icons.push_pin_outlined, size: 16, color: AppColors.textSecondary),
+                          Icon(Icons.push_pin_outlined, size: 16, color: AppColors.textSecondary),
                           const SizedBox(width: 8),
                           Text(s.unpinChartAction),
                         ],
@@ -944,11 +952,11 @@ class _CustomCompareChartCardState extends State<CustomCompareChartCard> {
                       value: 'delete',
                       child: Row(
                         children: [
-                          const Icon(Icons.delete_outline_rounded, size: 16, color: AppColors.sellRed),
+                          Icon(Icons.delete_outline_rounded, size: 16, color: AppColors.sellRed),
                           const SizedBox(width: 8),
                           Text(
                             s.deleteChartAction,
-                            style: const TextStyle(color: AppColors.sellRed),
+                            style: TextStyle(color: AppColors.sellRed),
                           ),
                         ],
                       ),
@@ -1360,7 +1368,7 @@ class _ChartPickerSheetState extends State<_ChartPickerSheet> {
                       children: [
                         Text(
                           s.selectChartPricesTitle,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 16.5,
                             fontWeight: FontWeight.w800,
                             color: AppColors.textPrimary,
@@ -1369,7 +1377,7 @@ class _ChartPickerSheetState extends State<_ChartPickerSheet> {
                         const SizedBox(height: 2),
                         Text(
                           '${s.selectChartPricesHint} (${_selected.length}/${CustomCompareChartCard.maxSeries})',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11.5,
                             color: AppColors.textSecondary,
                           ),
@@ -1379,7 +1387,7 @@ class _ChartPickerSheetState extends State<_ChartPickerSheet> {
                   ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.check_rounded, color: AppColors.binanceGold),
+                    icon: Icon(Icons.check_rounded, color: AppColors.binanceGold),
                   ),
                 ],
               ),
@@ -1430,7 +1438,7 @@ class _ChartPickerSheetState extends State<_ChartPickerSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Binance P2P',
                         style: TextStyle(
                           fontSize: 12,
@@ -1467,7 +1475,7 @@ class _ChartPickerSheetState extends State<_ChartPickerSheet> {
                         s.isArabic
                             ? 'أسعار السوق الليبي (حسب المصدر)'
                             : 'Libya Market Rates (By Source)',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w800,
                           color: AppColors.infoBlue,

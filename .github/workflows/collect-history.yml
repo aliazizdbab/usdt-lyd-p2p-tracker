@@ -20,7 +20,9 @@ jobs:
       - name: Checkout main (collector script)
         uses: actions/checkout@v4
         with:
-          sparse-checkout: scripts/collect_p2p.py
+          sparse-checkout: |
+            scripts/collect_p2p.py
+            scripts/collect_p2p_depth.py
 
       - name: Checkout history-data branch
         run: |
@@ -39,14 +41,16 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Fetch 1-minute Binance P2P snapshots (6 min overlapping loop)
-        run: python3 scripts/collect_p2p.py --root /tmp/history-branch --loop-minutes 6 --interval-seconds 60
+        run: |
+          python3 scripts/collect_p2p_depth.py --out /tmp/history-branch/p2p_depth.json || true
+          python3 scripts/collect_p2p.py --root /tmp/history-branch --loop-minutes 6 --interval-seconds 60
 
-      - name: Push updated archive (index.json, history.json, months/)
+      - name: Push updated archive (index.json, history.json, months/, p2p_depth.json)
         run: |
           cd /tmp/history-branch
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add index.json history.json months/
+          git add index.json history.json months/ p2p_depth.json 2>/dev/null || git add index.json history.json months/
           if ! git diff --cached --quiet; then
             git commit -m "data: update 1-min USDT/LYD P2P archive"
             git pull --rebase origin history-data || true

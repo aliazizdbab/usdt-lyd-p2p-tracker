@@ -228,9 +228,20 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
       } else if (type == 'drawingUpdated') {
         final id = (msg['id'] as num?)?.toInt();
         final colorHex = msg['colorHex'] as String?;
+        final rawPts = msg['points'];
         if (id != null && colorHex != null) {
           await _db.updateChartDrawingColor(id, colorHex);
           await _loadDrawings();
+        }
+        if (id != null && rawPts is List) {
+          final pts = rawPts
+              .whereType<Map>()
+              .map((m) => ChartDrawingPoint.fromJson(Map<String, dynamic>.from(m)))
+              .toList();
+          if (pts.isNotEmpty) {
+            await _db.updateChartDrawingPoints(id, pts);
+            await _loadDrawings();
+          }
         }
       } else if (type == 'openTimezonePicker' && mounted) {
         final cur = await AppSettings.load();
@@ -332,6 +343,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
       final pts = _buildSingleAssetOhlc();
       final payload = {
         'mode': 'p2p',
+        'theme': AppTheme.chartThemePayload(),
         'side': 'buy',
         'style': _styleMode.name,
         'showSpread': false,
@@ -432,6 +444,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
 
     final payload = {
       'mode': 'compare',
+      'theme': AppTheme.chartThemePayload(),
       'title': _fullTitle,
       'unit': widget.summary.unit,
       'isRtl': widget.strings.isArabic,
@@ -560,7 +573,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
             },
           ),
           if (_tvLoading)
-            const Center(
+            Center(
               child: CircularProgressIndicator(
                 strokeWidth: 2,
                 color: AppColors.binanceGold,
@@ -754,7 +767,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
           ),
         ),
         body: _loading
-            ? const Center(
+            ? Center(
                 child: CircularProgressIndicator(color: AppColors.binanceGold),
               )
             : ListView(
@@ -779,7 +792,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                               asset.latestPrice.toStringAsFixed(
                                 asset.latestPrice >= 100 ? 0 : 2,
                               ),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 30,
                                 fontWeight: FontWeight.w900,
                                 color: AppColors.binanceGold,
@@ -789,7 +802,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                             const SizedBox(width: 6),
                             Text(
                               asset.unit,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.textSecondary,
@@ -1050,7 +1063,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                         ? Center(
                             child: Text(
                               s.noDataYet,
-                              style: const TextStyle(color: AppColors.textMuted),
+                              style: TextStyle(color: AppColors.textMuted),
                             ),
                           )
                         : _useTradingView
@@ -1088,7 +1101,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                                   children: [
                                     Text(
                                       AppTimezone.formatDateTimeMin(pt.timestampUtc),
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 12,
                                         color: AppColors.textSecondary,
                                       ),
@@ -1111,7 +1124,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                                 ),
                                 Text(
                                   '${pt.price.toStringAsFixed(pt.price >= 100 ? 0 : 2)} ${pt.unit}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w800,
                                     color: AppColors.textPrimary,
@@ -1224,7 +1237,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                       show: true,
                       alignment: Alignment.topRight,
                       padding: const EdgeInsets.only(right: 6, bottom: 2),
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.buyGreen,
                         fontSize: 10,
                         fontWeight: FontWeight.w800,
@@ -1267,7 +1280,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                   padding: const EdgeInsets.only(top: 5),
                   child: Text(
                     label,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 9.5,
                       color: AppColors.textMuted,
                     ),
@@ -1284,7 +1297,7 @@ class _AssetDetailChartScreenState extends State<AssetDetailChartScreen> {
                 padding: const EdgeInsets.only(left: 4),
                 child: Text(
                   v >= 100 ? v.toStringAsFixed(0) : v.toStringAsFixed(2),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 9.5,
                     color: AppColors.textMuted,
                   ),
@@ -1382,12 +1395,12 @@ class _StatCol extends StatelessWidget {
           children: [
             Text(
               label,
-              style: const TextStyle(fontSize: 10.5, color: AppColors.textMuted),
+              style: TextStyle(fontSize: 10.5, color: AppColors.textMuted),
             ),
             const SizedBox(height: 2),
             Text(
               value,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w800,
                 color: AppColors.textPrimary,

@@ -261,7 +261,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
         appBar: AppBar(
           title: Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.notifications_active_rounded,
                 color: AppColors.binanceGold,
                 size: 20,
@@ -287,7 +287,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
               )
             : null,
         body: _loading
-            ? const Center(
+            ? Center(
                 child: CircularProgressIndicator(color: AppColors.binanceGold),
               )
             : ListView(
@@ -309,7 +309,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
                           activeThumbColor: AppColors.binanceGold,
                           title: Text(
                             s.fastMonitorTitle,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w800,
                               color: AppColors.textPrimary,
@@ -317,7 +317,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
                           ),
                           subtitle: Text(
                             s.fastMonitorSub,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
                               color: AppColors.textSecondary,
                             ),
@@ -331,7 +331,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
                           activeThumbColor: AppColors.binanceGold,
                           title: Text(
                             s.quietHoursTitle,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w700,
                               color: AppColors.textPrimary,
@@ -339,7 +339,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
                           ),
                           subtitle: Text(
                             s.quietHoursSub,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
                               color: AppColors.textMuted,
                             ),
@@ -499,7 +499,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
                                         const SizedBox(height: 3),
                                         Text(
                                           repeatLabel,
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 11,
                                             color: AppColors.textSecondary,
                                           ),
@@ -509,7 +509,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
                                             r.note,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontSize: 10.5,
                                               color: AppColors.textMuted,
                                             ),
@@ -527,7 +527,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
                                     padding: EdgeInsets.zero,
                                     constraints: const BoxConstraints(),
                                     onPressed: () => _deleteRule(r),
-                                    icon: const Icon(
+                                    icon: Icon(
                                       Icons.delete_outline_rounded,
                                       size: 18,
                                       color: AppColors.textMuted,
@@ -548,14 +548,14 @@ class _AlertsScreenState extends State<AlertsScreen> {
                             await _db.clearAlertEvents();
                             await _reload();
                           },
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.delete_sweep_outlined,
                             size: 17,
                             color: AppColors.sellRed,
                           ),
                           label: Text(
                             s.clearAlertHistory,
-                            style: const TextStyle(color: AppColors.sellRed),
+                            style: TextStyle(color: AppColors.sellRed),
                           ),
                         ),
                       ),
@@ -583,7 +583,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
                                   Expanded(
                                     child: Text(
                                       ev.title,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w800,
                                         color: AppColors.binanceGold,
@@ -592,7 +592,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
                                   ),
                                   Text(
                                     AppTimezone.formatShort(ev.timestampUtc),
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 10.5,
                                       color: AppColors.textMuted,
                                     ),
@@ -602,7 +602,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
                               const SizedBox(height: 4),
                               Text(
                                 ev.body,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
                                   color: AppColors.textPrimary,
                                 ),
@@ -620,7 +620,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
                                   ),
                                   child: Text(
                                     s.silencedBadge,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 10,
                                       color: AppColors.textMuted,
                                     ),
@@ -701,7 +701,7 @@ class _EmptyState extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w700,
               color: AppColors.textPrimary,
@@ -712,7 +712,7 @@ class _EmptyState extends StatelessWidget {
             Text(
               subtitle,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
             ),
           ],
         ],
@@ -949,7 +949,7 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
               const SizedBox(height: 12),
               Text(
                 widget.existing != null ? s.editAlert : s.addAlert,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
                   color: AppColors.textPrimary,
@@ -1010,7 +1010,7 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
                   const SizedBox(height: 6),
                   Text(
                     liveDistanceHint,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
                       color: AppColors.binanceGold,
@@ -1021,7 +1021,7 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
               ] else if (isPriceOrVol) ...[
                 Text(
                   s.alertMetric,
-                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                 ),
                 const SizedBox(height: 6),
                 Wrap(
@@ -1048,7 +1048,7 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
               ] else if (_category == AlertCategory.spread) ...[
                 Text(
                   s.alertMetric,
-                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                 ),
                 const SizedBox(height: 6),
                 Wrap(
@@ -1073,7 +1073,7 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
               ] else if (_category == AlertCategory.walletPnl) ...[
                 Text(
                   s.alertMetric,
-                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                 ),
                 const SizedBox(height: 6),
                 Wrap(
@@ -1117,7 +1117,7 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
               if (isVol) ...[
                 Text(
                   s.alertWindow,
-                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                 ),
                 const SizedBox(height: 6),
                 Wrap(
@@ -1238,7 +1238,7 @@ class _AddEditAlertSheetState extends State<_AddEditAlertSheet> {
                 const SizedBox(height: 8),
                 Text(
                   _error!,
-                  style: const TextStyle(color: AppColors.sellRed, fontSize: 12),
+                  style: TextStyle(color: AppColors.sellRed, fontSize: 12),
                 ),
               ],
               const SizedBox(height: 14),

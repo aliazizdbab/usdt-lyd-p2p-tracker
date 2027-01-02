@@ -20,6 +20,8 @@ class PriceNotificationListenerService : NotificationListenerService() {
 
         private val WATCHED_PACKAGES = setOf(
             "dev.obj.alshasha",
+            "com.whatsapp",
+            "com.whatsapp.w4b",
             "org.telegram.messenger",
             "org.telegram.messenger.web",
             "org.thunderdog.challegram",
@@ -111,7 +113,31 @@ class PriceNotificationListenerService : NotificationListenerService() {
         val extras = sbn.notification?.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() ?: ""
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim() ?: ""
-        val text = (if (bigText.isNotEmpty()) bigText else extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim()) ?: ""
+        val baseText = (if (bigText.isNotEmpty()) bigText else extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim()) ?: ""
+
+        // Extract MessagingStyle lines (used by WhatsApp & Telegram group rooms)
+        val extraMsgsText = StringBuilder()
+        try {
+            @Suppress("DEPRECATION")
+            val msgParcelables = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+            if (msgParcelables != null && msgParcelables.isNotEmpty()) {
+                // Take the latest 5 messages in the notification bundle
+                val start = maxOf(0, msgParcelables.size - 5)
+                for (i in start until msgParcelables.size) {
+                    val b = msgParcelables[i] as? android.os.Bundle ?: continue
+                    val mText = b.getCharSequence("text")?.toString()?.trim() ?: ""
+                    if (mText.isNotEmpty()) {
+                        if (extraMsgsText.isNotEmpty()) extraMsgsText.append("\n")
+                        extraMsgsText.append(mText)
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+
+        val text = when {
+            extraMsgsText.isNotEmpty() -> extraMsgsText.toString()
+            else -> baseText
+        }
         if (title.isEmpty() && text.isEmpty()) return
 
         val combined = "$title\n$text"

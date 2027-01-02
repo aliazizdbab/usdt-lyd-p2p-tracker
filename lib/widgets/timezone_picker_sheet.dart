@@ -62,7 +62,7 @@ class _TimezonePickerBody extends StatelessWidget {
               const SizedBox(height: 12),
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.public_rounded,
                     color: AppColors.binanceGold,
                     size: 20,
@@ -71,7 +71,7 @@ class _TimezonePickerBody extends StatelessWidget {
                   Expanded(
                     child: Text(
                       strings.timezoneSetting,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
                         color: AppColors.textPrimary,
@@ -80,7 +80,7 @@ class _TimezonePickerBody extends StatelessWidget {
                   ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.close_rounded,
                       color: AppColors.textMuted,
                     ),
@@ -155,7 +155,7 @@ class _TimezonePickerBody extends StatelessWidget {
                                   if (opt.id == AppTimezone.autoId)
                                     Text(
                                       '${strings.timezoneAutoDesc} ($offLabel)',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 10.5,
                                         color: AppColors.textSecondary,
                                       ),

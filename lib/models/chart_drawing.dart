@@ -10,11 +10,13 @@ enum DrawingTool {
   channel,
   box,
   note,
+  eraser,
 }
 
 extension DrawingToolX on DrawingTool {
   int get requiredPoints => switch (this) {
         DrawingTool.none => 0,
+        DrawingTool.eraser => 0,
         DrawingTool.hline => 1,
         DrawingTool.note => 1,
         DrawingTool.trendline => 2,
@@ -34,6 +36,7 @@ extension DrawingToolX on DrawingTool {
         DrawingTool.channel => '#14B8A6',
         DrawingTool.box => '#3B82F6',
         DrawingTool.note => '#F0B90B',
+        DrawingTool.eraser => '#F23645',
         DrawingTool.none => '#F0B90B',
       };
 }

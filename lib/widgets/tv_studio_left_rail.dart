@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/chart_drawing.dart';
+import '../theme/app_theme.dart';
 
 /// Shared TradingView Studio vertical left drawing rail used across all charts
 /// in fullscreen mode (`TradingViewChartCard`, `AssetDetailChartScreen`,
@@ -39,14 +40,15 @@ class TradingViewStudioLeftRail extends StatelessWidget {
       (DrawingTool.channel, Icons.view_stream_rounded),
       (DrawingTool.box, Icons.crop_square_rounded),
       (DrawingTool.note, Icons.sticky_note_2_outlined),
+      (DrawingTool.eraser, Icons.cleaning_services_rounded),
     ];
 
     return Container(
       width: 38,
       decoration: BoxDecoration(
-        color: const Color(0xFF1E222D),
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFF2A2E39)),
+        border: Border.all(color: AppColors.border),
       ),
       child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(vertical: 4),
@@ -56,9 +58,12 @@ class TradingViewStudioLeftRail extends StatelessWidget {
               _StudioRailIcon(
                 icon: it.$2,
                 active: activeTool == it.$1,
+                activeColor: it.$1 == DrawingTool.eraser
+                    ? AppColors.sellRed
+                    : const Color(0xFF2962FF),
                 onTap: () => onToolChanged(it.$1),
               ),
-            const Divider(height: 10, color: Color(0xFF2A2E39)),
+            Divider(height: 10, color: AppColors.border),
             _StudioRailIcon(
               icon: Icons.adjust_rounded,
               active: magnetEnabled,

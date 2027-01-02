@@ -137,7 +137,7 @@ class AnalysisScreen extends StatelessWidget {
             child: comparisons.isEmpty
                 ? Text(
                     s.noLydollarDataYet,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: AppColors.textMuted,
                     ),
@@ -171,7 +171,7 @@ class AnalysisScreen extends StatelessWidget {
                                   const SizedBox(height: 2),
                                   Text(
                                     c.detail,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 10.5,
                                       color: AppColors.textMuted,
                                     ),
@@ -216,7 +216,7 @@ class AnalysisScreen extends StatelessWidget {
             child: summaries.isEmpty
                 ? Text(
                     s.noLydollarDataYet,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: AppColors.textMuted,
                     ),
@@ -293,7 +293,7 @@ class AnalysisScreen extends StatelessWidget {
             child: news.isEmpty
                 ? Text(
                     s.noNewsYet,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: AppColors.textMuted,
                     ),
@@ -314,7 +314,7 @@ class AnalysisScreen extends StatelessWidget {
                           children: [
                             Text(
                               n.title,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w800,
                                 color: AppColors.textPrimary,
@@ -327,7 +327,7 @@ class AnalysisScreen extends StatelessWidget {
                                 n.body,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11,
                                   color: AppColors.textSecondary,
                                 ),
@@ -339,7 +339,7 @@ class AnalysisScreen extends StatelessWidget {
                               children: [
                                 Text(
                                   dt,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 10,
                                     color: AppColors.textMuted,
                                   ),
@@ -403,7 +403,7 @@ class _PctPill extends StatelessWidget {
       return Text(
         '--',
         textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 10.5, color: AppColors.textMuted),
+        style: TextStyle(fontSize: 10.5, color: AppColors.textMuted),
       );
     }
     final isUp = value! >= 0;

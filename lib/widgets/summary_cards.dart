@@ -167,7 +167,7 @@ class _KpiCard extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     color: AppColors.textSecondary,
                     fontWeight: FontWeight.w500,
@@ -196,7 +196,7 @@ class _KpiCard extends StatelessWidget {
                 const SizedBox(width: 5),
                 Text(
                   unit,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: AppColors.textSecondary,
@@ -210,7 +210,7 @@ class _KpiCard extends StatelessWidget {
             subtitle,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11,
               color: AppColors.textMuted,
               fontWeight: FontWeight.w500,
@@ -257,7 +257,7 @@ class _RefreshCard extends StatelessWidget {
                   color: AppColors.surfaceElevated,
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.schedule_rounded,
                   size: 16,
                   color: AppColors.textSecondary,
@@ -269,7 +269,7 @@ class _RefreshCard extends StatelessWidget {
                   strings.lastUpdated,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     color: AppColors.textSecondary,
                     fontWeight: FontWeight.w500,
@@ -281,7 +281,7 @@ class _RefreshCard extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             lyTime,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 17,
               fontWeight: FontWeight.w700,
               color: AppColors.textPrimary,
@@ -292,7 +292,7 @@ class _RefreshCard extends StatelessWidget {
             strings.nextSyncIn(countdownStr),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 10,
               color: AppColors.binanceGold,
               fontWeight: FontWeight.w600,
@@ -314,7 +314,7 @@ class _RefreshCard extends StatelessWidget {
                 ),
               ),
               icon: isRefreshing
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 14,
                       height: 14,
                       child: CircularProgressIndicator(

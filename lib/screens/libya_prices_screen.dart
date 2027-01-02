@@ -20,6 +20,7 @@ class LibyaPricesScreen extends StatefulWidget {
     required this.onLoadOlder,
     this.latestP2pSnapshot,
     this.onCreateCustomChart,
+    this.defaultSource = 'auto',
   });
 
   final AppStrings strings;
@@ -30,6 +31,7 @@ class LibyaPricesScreen extends StatefulWidget {
   final Future<int> Function() onLoadOlder;
   final PriceSnapshot? latestP2pSnapshot;
   final ValueChanged<String>? onCreateCustomChart;
+  final String defaultSource;
 
   @override
   State<LibyaPricesScreen> createState() => _LibyaPricesScreenState();
@@ -38,8 +40,27 @@ class LibyaPricesScreen extends StatefulWidget {
 class _LibyaPricesScreenState extends State<LibyaPricesScreen> {
   LydollarCategory? _filter;
   String? _sourceFilter;
+  bool _userOverrodeSource = false;
   bool _groupBySource = false;
   bool _loadingOlder = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _sourceFilter = widget.defaultSource == 'auto' ? null : widget.defaultSource;
+  }
+
+  @override
+  void didUpdateWidget(covariant LibyaPricesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.defaultSource != widget.defaultSource) {
+      _userOverrodeSource = false;
+      _sourceFilter =
+          widget.defaultSource == 'auto' ? null : widget.defaultSource;
+    } else if (!_userOverrodeSource && _sourceFilter == null && widget.defaultSource != 'auto') {
+      _sourceFilter = widget.defaultSource;
+    }
+  }
 
   Future<void> _handleLoadOlder() async {
     if (_loadingOlder) return;
@@ -133,7 +154,7 @@ class _LibyaPricesScreenState extends State<LibyaPricesScreen> {
                         it.$2,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
                           color: AppColors.textSecondary,
@@ -141,7 +162,7 @@ class _LibyaPricesScreenState extends State<LibyaPricesScreen> {
                       ),
                     ),
                     if (widget.onCreateCustomChart != null)
-                      const Icon(
+                      Icon(
                         Icons.add_chart_rounded,
                         size: 15,
                         color: AppColors.binanceGold,
@@ -167,7 +188,7 @@ class _LibyaPricesScreenState extends State<LibyaPricesScreen> {
                     const SizedBox(width: 4),
                     Text(
                       lyd,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w700,
                         color: AppColors.textMuted,
@@ -182,7 +203,7 @@ class _LibyaPricesScreenState extends State<LibyaPricesScreen> {
                     color: AppColors.binanceGoldSoft,
                     borderRadius: BorderRadius.circular(5),
                   ),
-                  child: const Text(
+                  child: Text(
                     'Binance P2P',
                     style: TextStyle(
                       fontSize: 9,
@@ -263,7 +284,7 @@ class _LibyaPricesScreenState extends State<LibyaPricesScreen> {
               Expanded(
                 child: Text(
                   s.libyaPricesTitle,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textPrimary,
@@ -319,7 +340,7 @@ class _LibyaPricesScreenState extends State<LibyaPricesScreen> {
                   ),
                 ),
               if (widget.isSyncing)
-                const SizedBox(
+                SizedBox(
                   width: 18,
                   height: 18,
                   child: CircularProgressIndicator(
@@ -347,7 +368,10 @@ class _LibyaPricesScreenState extends State<LibyaPricesScreen> {
                   label: s.allSources,
                   color: AppColors.binanceGold,
                   selected: _sourceFilter == null,
-                  onTap: () => setState(() => _sourceFilter = null),
+                  onTap: () => setState(() {
+                    _userOverrodeSource = true;
+                    _sourceFilter = null;
+                  }),
                 ),
                 for (final src in sources) ...[
                   const SizedBox(width: 6),
@@ -355,7 +379,10 @@ class _LibyaPricesScreenState extends State<LibyaPricesScreen> {
                     label: PriceSeriesKey.sourceLabel(src, isArabic: s.isArabic),
                     color: PriceSeriesKey.sourceColor(src),
                     selected: _sourceFilter == src,
-                    onTap: () => setState(() => _sourceFilter = src),
+                    onTap: () => setState(() {
+                      _userOverrodeSource = true;
+                      _sourceFilter = src;
+                    }),
                   ),
                 ],
               ],
@@ -411,7 +438,7 @@ class _LibyaPricesScreenState extends State<LibyaPricesScreen> {
               ),
               child: Column(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.currency_exchange_rounded,
                     size: 40,
                     color: AppColors.textMuted,
@@ -419,7 +446,7 @@ class _LibyaPricesScreenState extends State<LibyaPricesScreen> {
                   const SizedBox(height: 10),
                   Text(
                     s.noLydollarDataYet,
-                    style: const TextStyle(color: AppColors.textSecondary),
+                    style: TextStyle(color: AppColors.textSecondary),
                   ),
                 ],
               ),
@@ -485,7 +512,7 @@ class _LibyaPricesScreenState extends State<LibyaPricesScreen> {
             ),
             onPressed: _loadingOlder ? null : _handleLoadOlder,
             icon: _loadingOlder
-                ? const SizedBox(
+                ? SizedBox(
                     width: 15,
                     height: 15,
                     child: CircularProgressIndicator(
@@ -550,7 +577,7 @@ class _PriceCard extends StatelessWidget {
                     summary.labelFor(isArabic: strings.isArabic),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
                       color: AppColors.textSecondary,
@@ -561,7 +588,7 @@ class _PriceCard extends StatelessWidget {
                   InkWell(
                     borderRadius: BorderRadius.circular(8),
                     onTap: onPinChart,
-                    child: const Padding(
+                    child: Padding(
                       padding: EdgeInsets.all(2),
                       child: Icon(
                         Icons.add_chart_rounded,
@@ -584,7 +611,7 @@ class _PriceCard extends StatelessWidget {
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 21,
                       fontWeight: FontWeight.w900,
                       color: AppColors.textPrimary,
@@ -595,7 +622,7 @@ class _PriceCard extends StatelessWidget {
                 const SizedBox(width: 4),
                 Text(
                   summary.unit,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w700,
                     color: AppColors.binanceGold,
@@ -660,7 +687,7 @@ class _PriceCard extends StatelessWidget {
                 const SizedBox(width: 4),
                 Text(
                   shortTime,
-                  style: const TextStyle(fontSize: 9.0, color: AppColors.textMuted),
+                  style: TextStyle(fontSize: 9.0, color: AppColors.textMuted),
                 ),
               ],
             ),
@@ -797,7 +824,7 @@ class _TriangularIndexCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.hub_rounded,
                 size: 16,
                 color: AppColors.binanceGold,
@@ -806,7 +833,7 @@ class _TriangularIndexCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   strings.triangularIndexTitle,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textPrimary,
@@ -816,7 +843,7 @@ class _TriangularIndexCard extends StatelessWidget {
               if (premiumSummary != null)
                 Text(
                   strings.tapPremiumForChart,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 9.5,
                     color: AppColors.textMuted,
                   ),
@@ -932,7 +959,7 @@ class _TriTile extends StatelessWidget {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.w700,
               color: AppColors.textSecondary,
@@ -959,7 +986,7 @@ class _TriTile extends StatelessWidget {
               const SizedBox(width: 2),
               Text(
                 unit,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 9,
                   color: AppColors.textMuted,
                   fontWeight: FontWeight.w600,
@@ -1009,7 +1036,7 @@ class _SpreadPill extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 9.5,
                     fontWeight: FontWeight.w700,
                     color: AppColors.textSecondary,

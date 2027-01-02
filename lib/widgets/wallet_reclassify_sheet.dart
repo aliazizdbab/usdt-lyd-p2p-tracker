@@ -114,7 +114,7 @@ class _WalletReclassifySheetState extends State<WalletReclassifySheet> {
                       children: [
                         Text(
                           s.reclassifyTitle,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
                             color: AppColors.textPrimary,
@@ -123,7 +123,7 @@ class _WalletReclassifySheetState extends State<WalletReclassifySheet> {
                         const SizedBox(height: 2),
                         Text(
                           s.reclassifySubtitle,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             color: AppColors.textSecondary,
                           ),
@@ -133,7 +133,7 @@ class _WalletReclassifySheetState extends State<WalletReclassifySheet> {
                   ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded, color: AppColors.textMuted),
+                    icon: Icon(Icons.close_rounded, color: AppColors.textMuted),
                   ),
                 ],
               ),
@@ -163,7 +163,7 @@ class _WalletReclassifySheetState extends State<WalletReclassifySheet> {
                           ),
                           child: Text(
                             s.livePreviewLabel,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w800,
                               color: AppColors.binanceGold,
@@ -242,7 +242,7 @@ class _WalletReclassifySheetState extends State<WalletReclassifySheet> {
                     child: OutlinedButton(
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.textSecondary,
-                        side: const BorderSide(color: AppColors.border),
+                        side: BorderSide(color: AppColors.border),
                         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
@@ -317,7 +317,7 @@ class _WalletReclassifySheetState extends State<WalletReclassifySheet> {
                                   tx.type.isLydOnly
                                       ? '${tx.totalLyd.toStringAsFixed(2)} ${s.lyd}'
                                       : '${tx.usdtAmount.toStringAsFixed(2)} USDT @ ${tx.priceLyd.toStringAsFixed(2)}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w800,
                                     color: AppColors.textPrimary,
@@ -326,7 +326,7 @@ class _WalletReclassifySheetState extends State<WalletReclassifySheet> {
                               ),
                               Text(
                                 '${tx.totalLyd.toStringAsFixed(0)} ${s.lyd}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.binanceGold,
@@ -340,7 +340,7 @@ class _WalletReclassifySheetState extends State<WalletReclassifySheet> {
                             tx.note.isNotEmpty ? '$dt • ${tx.note}' : dt,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10,
                               color: AppColors.textMuted,
                             ),
@@ -436,7 +436,7 @@ class _PreviewCell extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 9.5, color: AppColors.textMuted),
+              style: TextStyle(fontSize: 9.5, color: AppColors.textMuted),
             ),
             const SizedBox(height: 2),
             Text(

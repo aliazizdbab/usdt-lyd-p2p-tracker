@@ -292,9 +292,20 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
       } else if (type == 'drawingUpdated') {
         final id = (msg['id'] as num?)?.toInt();
         final colorHex = msg['colorHex'] as String?;
+        final rawPts = msg['points'];
         if (id != null && colorHex != null) {
           await _db.updateChartDrawingColor(id, colorHex);
           await _loadDrawings();
+        }
+        if (id != null && rawPts is List) {
+          final pts = rawPts
+              .whereType<Map>()
+              .map((m) => ChartDrawingPoint.fromJson(Map<String, dynamic>.from(m)))
+              .toList();
+          if (pts.isNotEmpty) {
+            await _db.updateChartDrawingPoints(id, pts);
+            await _loadDrawings();
+          }
         }
       } else if (type == 'openTimezonePicker') {
         widget.onOpenTimezonePicker?.call();
@@ -403,6 +414,7 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
     if (!_pageReady) return;
     final cfg = {
       'mode': 'p2p',
+      'theme': AppTheme.chartThemePayload(),
       'isRtl': widget.strings.isArabic,
       'isFullscreen': widget.isFullscreen,
       'title': 'USDT/LYD • Binance P2P',
@@ -456,7 +468,7 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
             },
           ),
           if (_loadingHtml)
-            const Center(
+            Center(
               child: CircularProgressIndicator(
                 strokeWidth: 2,
                 color: AppColors.binanceGold,
@@ -707,7 +719,7 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
                   color: AppColors.binanceGoldSoft,
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.candlestick_chart_rounded,
                   size: 18,
                   color: AppColors.binanceGold,
@@ -717,7 +729,7 @@ class _TradingViewChartCardState extends State<TradingViewChartCard> {
               Expanded(
                 child: Text(
                   s.tvTitle,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textPrimary,

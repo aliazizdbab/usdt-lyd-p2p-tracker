@@ -138,7 +138,7 @@ class _PriceChartCardState extends State<PriceChartCard> {
                   children: [
                     Text(
                       title,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                         color: AppColors.textPrimary,
@@ -147,7 +147,7 @@ class _PriceChartCardState extends State<PriceChartCard> {
                     const SizedBox(height: 2),
                     Text(
                       subtitle,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         color: AppColors.textSecondary,
                       ),
@@ -318,7 +318,7 @@ class _PriceChartCardState extends State<PriceChartCard> {
                     visualDensity: VisualDensity.compact,
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-                    icon: const Icon(Icons.zoom_out_rounded, size: 18, color: AppColors.textSecondary),
+                    icon: Icon(Icons.zoom_out_rounded, size: 18, color: AppColors.textSecondary),
                     onPressed: _zoom > 1.0
                         ? () => setState(() => _zoom = math.max(1.0, _zoom - 0.8))
                         : null,
@@ -328,7 +328,7 @@ class _PriceChartCardState extends State<PriceChartCard> {
                     visualDensity: VisualDensity.compact,
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-                    icon: const Icon(Icons.zoom_in_rounded, size: 18, color: AppColors.binanceGold),
+                    icon: Icon(Icons.zoom_in_rounded, size: 18, color: AppColors.binanceGold),
                     onPressed: _zoom < 6.0
                         ? () => setState(() => _zoom = math.min(6.0, _zoom + 0.8))
                         : null,
@@ -346,7 +346,7 @@ class _PriceChartCardState extends State<PriceChartCard> {
                       visualDensity: VisualDensity.compact,
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                      icon: const Icon(Icons.restart_alt_rounded, size: 16, color: AppColors.textMuted),
+                      icon: Icon(Icons.restart_alt_rounded, size: 16, color: AppColors.textMuted),
                       onPressed: () => setState(() {
                         _zoom = 1.0;
                         _pan = 1.0;
@@ -374,7 +374,7 @@ class _PriceChartCardState extends State<PriceChartCard> {
                         Text(
                           strings.noDataYet,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13,
                             color: AppColors.textSecondary,
                           ),
@@ -383,7 +383,7 @@ class _PriceChartCardState extends State<PriceChartCard> {
                         Text(
                           strings.fetchFirstHint,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             color: AppColors.textMuted,
                           ),
@@ -397,7 +397,7 @@ class _PriceChartCardState extends State<PriceChartCard> {
             const SizedBox(height: 8),
             Text(
               strings.singlePointHint,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11,
                 color: AppColors.textMuted,
               ),
@@ -473,7 +473,7 @@ class _PriceChartCardState extends State<PriceChartCard> {
             show: true,
             alignment: Alignment.topRight,
             padding: const EdgeInsets.only(right: 6, bottom: 2),
-            style: const TextStyle(
+            style: TextStyle(
               color: AppColors.buyGreen,
               fontSize: 10,
               fontWeight: FontWeight.w800,
@@ -520,7 +520,7 @@ class _PriceChartCardState extends State<PriceChartCard> {
                   padding: const EdgeInsets.only(left: 6),
                   child: Text(
                     val.toStringAsFixed(2),
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.textMuted,
                       fontSize: 10,
                     ),
@@ -541,7 +541,7 @@ class _PriceChartCardState extends State<PriceChartCard> {
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
                       _xLabel(snapshots.first),
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.textMuted,
                         fontSize: 10,
                       ),
@@ -556,7 +556,7 @@ class _PriceChartCardState extends State<PriceChartCard> {
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
                     _xLabel(snapshots[idx]),
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.textMuted,
                       fontSize: 10,
                     ),
@@ -570,7 +570,7 @@ class _PriceChartCardState extends State<PriceChartCard> {
           handleBuiltInTouches: true,
           touchTooltipData: LineTouchTooltipData(
             getTooltipColor: (_) => AppColors.surfaceElevated,
-            tooltipBorder: const BorderSide(color: AppColors.border),
+            tooltipBorder: BorderSide(color: AppColors.border),
             tooltipPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             getTooltipItems: (touchedSpots) => touchedSpots.map((barSpot) {
               final idx = barSpot.x.round().clamp(0, snapshots.length - 1);
@@ -601,7 +601,7 @@ class _PriceChartCardState extends State<PriceChartCard> {
                   ),
                   TextSpan(
                     text: AppTimezone.formatFull(snap.timestampUtc),
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppColors.textSecondary,
                       fontWeight: FontWeight.w400,
                       fontSize: 10,
@@ -711,7 +711,7 @@ class _StatPill extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 10,
                 color: AppColors.textMuted,
               ),
@@ -721,7 +721,7 @@ class _StatPill extends StatelessWidget {
               value,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w800,
                 color: AppColors.textPrimary,

@@ -129,11 +129,11 @@ class _BackupReportsScreenState extends State<BackupReportsScreen> {
           backgroundColor: AppColors.surfaceElevated,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
-            side: const BorderSide(color: AppColors.border),
+            side: BorderSide(color: AppColors.border),
           ),
           title: Row(
             children: [
-              const Icon(Icons.key_rounded, color: AppColors.binanceGold),
+              Icon(Icons.key_rounded, color: AppColors.binanceGold),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -150,7 +150,7 @@ class _BackupReportsScreenState extends State<BackupReportsScreen> {
               children: [
                 Text(
                   s.googleSetupIntro,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     color: AppColors.textSecondary,
                     height: 1.4,
@@ -405,7 +405,7 @@ class _BackupReportsScreenState extends State<BackupReportsScreen> {
                   ),
                   onPressed: _busyGoogle ? null : _handleGoogleSignIn,
                   icon: _busyGoogle
-                      ? const SizedBox(
+                      ? SizedBox(
                           width: 16,
                           height: 16,
                           child: CircularProgressIndicator(
@@ -457,7 +457,7 @@ class _BackupReportsScreenState extends State<BackupReportsScreen> {
                               user.displayName ?? user.email,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.textPrimary,
@@ -467,7 +467,7 @@ class _BackupReportsScreenState extends State<BackupReportsScreen> {
                               '${s.lastBackupLabel}: $lastStr',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
                                 color: AppColors.textMuted,
                               ),
@@ -482,7 +482,7 @@ class _BackupReportsScreenState extends State<BackupReportsScreen> {
                         },
                         child: Text(
                           s.signOut,
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: AppColors.sellRed,
                             fontSize: 11.5,
                           ),
@@ -495,7 +495,7 @@ class _BackupReportsScreenState extends State<BackupReportsScreen> {
                   contentPadding: EdgeInsets.zero,
                   title: Text(
                     s.autoBackupToggle,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
                       color: AppColors.textPrimary,
                     ),
@@ -533,7 +533,7 @@ class _BackupReportsScreenState extends State<BackupReportsScreen> {
                       child: OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
                           foregroundColor: AppColors.textPrimary,
-                          side: const BorderSide(color: AppColors.border),
+                          side: BorderSide(color: AppColors.border),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(10),
                           ),
@@ -552,7 +552,7 @@ class _BackupReportsScreenState extends State<BackupReportsScreen> {
               const Divider(height: 22),
               Text(
                 s.localBackupTitle,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                   color: AppColors.textSecondary,
@@ -585,7 +585,7 @@ class _BackupReportsScreenState extends State<BackupReportsScreen> {
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.textPrimary,
-                        side: const BorderSide(color: AppColors.border),
+                        side: BorderSide(color: AppColors.border),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
                         ),
@@ -674,7 +674,7 @@ class _BackupReportsScreenState extends State<BackupReportsScreen> {
                       onPressed:
                           _busyPdf ? null : () => _generatePdf(share: false),
                       icon: _busyPdf
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 15,
                               height: 15,
                               child: CircularProgressIndicator(
@@ -697,7 +697,7 @@ class _BackupReportsScreenState extends State<BackupReportsScreen> {
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.textPrimary,
-                        side: const BorderSide(color: AppColors.border),
+                        side: BorderSide(color: AppColors.border),
                         padding: const EdgeInsets.symmetric(vertical: 11),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
@@ -777,7 +777,7 @@ class _BackupReportsScreenState extends State<BackupReportsScreen> {
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.textPrimary,
-                  side: const BorderSide(color: AppColors.border),
+                  side: BorderSide(color: AppColors.border),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
@@ -824,14 +824,14 @@ class _BackupReportsScreenState extends State<BackupReportsScreen> {
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.binanceGold,
-                  side: const BorderSide(color: AppColors.binanceGold),
+                  side: BorderSide(color: AppColors.binanceGold),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
                 ),
                 onPressed: _busyCloud ? null : _syncCloudArchive,
                 icon: _busyCloud
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 15,
                         height: 15,
                         child: CircularProgressIndicator(
@@ -896,7 +896,7 @@ class _SectionCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textPrimary,
@@ -926,7 +926,7 @@ class _SectionCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             subtitle,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11.5,
               color: AppColors.textSecondary,
               height: 1.35,
@@ -968,12 +968,12 @@ class _CopyRow extends StatelessWidget {
               children: [
                 Text(
                   label,
-                  style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                  style: TextStyle(fontSize: 10, color: AppColors.textMuted),
                 ),
                 const SizedBox(height: 2),
                 SelectableText(
                   value,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: AppColors.binanceGold,
@@ -985,7 +985,7 @@ class _CopyRow extends StatelessWidget {
           IconButton(
             visualDensity: VisualDensity.compact,
             onPressed: onCopy,
-            icon: const Icon(
+            icon: Icon(
               Icons.copy_rounded,
               size: 18,
               color: AppColors.textSecondary,
@@ -1017,12 +1017,12 @@ class _StatBox extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(fontSize: 10.5, color: AppColors.textMuted),
+            style: TextStyle(fontSize: 10.5, color: AppColors.textMuted),
           ),
           const SizedBox(height: 2),
           Text(
             value,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w800,
               color: AppColors.textPrimary,
